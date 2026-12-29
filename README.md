@@ -24,7 +24,7 @@ make down    # remove everything
 
 `make up` returns once Argo CD is running. Argo CD then deploys the rest, which takes a few more minutes. It is safe to run `make up` again.
 
-The sample app's image isn't published yet, so for now its pods can't start unless you [build it yourself](#test-a-local-image).
+The sample app runs a [published image](#release-a-new-version), which you don't have to build or log in for. If its pods report `ImagePullBackOff`, that version isn't on the [package page](https://github.com/CarloGiannattasio/gjg-k8s-gitops-observability/pkgs/container/sample-app) yet, for example because it is new on your branch. You can [build it yourself](#test-a-local-image) instead.
 
 ### Open Argo CD
 
@@ -157,6 +157,19 @@ uv pip compile --universal --python-version 3.14 --generate-hashes requirements.
 uv pip compile --universal --python-version 3.14 --generate-hashes requirements-dev.in -o requirements-dev.txt
 ```
 
+### Release a new version
+
+The version is `appVersion` in [`Chart.yaml`](charts/sample-app/Chart.yaml), and is set nowhere else. To release one:
+
+1. Raise `appVersion` in a pull request, for example from `0.1.0` to `0.2.0`. CI builds the image and tests publishing, but doesn't publish it.
+2. Merge it into `main`. Once every check has passed there, CI publishes `ghcr.io/carlogiannattasio/sample-app:0.2.0` for amd64 and arm64.
+
+A published version is never overwritten. If you change the app without raising `appVersion`, CI still passes on `main`, but it says that the version already exists and publishes nothing. There is no `latest` tag, so a version always means the same image.
+
+The first release creates the package, and GitHub makes new packages private. The maintainer has to make it public once, in the package's settings. Until then, pulling it without a login is refused.
+
+[`scripts/publish-image.sh`](scripts/publish-image.sh) does the publishing, and [`scripts/check-publish.sh`](scripts/check-publish.sh) tests it against a temporary registry.
+
 ## Install the app with Helm
 
 The chart in [`charts/sample-app`](charts/sample-app) installs the app on any Kubernetes cluster. CI tests it with [Helm](https://helm.sh/docs/intro/install/) v4.3.3.
@@ -165,7 +178,7 @@ The chart in [`charts/sample-app`](charts/sample-app) installs the app on any Ku
 helm install sample-app charts/sample-app
 ```
 
-The default image isn't published yet, so for now this works only with an image you have built and loaded into the cluster.
+By default, this runs the version in `Chart.yaml`, which has to be [released](#release-a-new-version) first.
 
 | Value | Default | Purpose |
 | --- | --- | --- |
