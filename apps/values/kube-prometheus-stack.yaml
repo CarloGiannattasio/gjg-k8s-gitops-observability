@@ -1,0 +1,63 @@
+# Settings for the kube-prometheus-stack chart. Its version is pinned in
+# apps/templates/kube-prometheus-stack.yaml.
+
+# kind runs these so that their metrics only answer on localhost inside the node.
+# Prometheus can't reach that, so each one would always be reported as down. This
+# also removes the alerts about them.
+kubeControllerManager:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeProxy:
+  enabled: false
+kubeScheduler:
+  enabled: false
+
+defaultRules:
+  rules:
+    # These measure the API server against a 30-day target. Metrics are only kept
+    # for a day here, and the rules are among the most expensive ones.
+    kubeApiserverAvailability: false
+    kubeApiserverBurnrate: false
+    kubeApiserverSlos: false
+
+prometheusOperator:
+  # The webhooks would reject a broken PrometheusRule when it is applied. They need
+  # a certificate that is generated in the cluster, which Argo CD would see as a
+  # difference from Git. The operator only serves TLS for them.
+  admissionWebhooks:
+    enabled: false
+  tls:
+    enabled: false
+
+prometheus:
+  prometheusSpec:
+    # Use the monitors and rules from every chart. By default, only those with this
+    # chart's own release label count.
+    ruleSelectorNilUsesHelmValues: false
+    serviceMonitorSelectorNilUsesHelmValues: false
+    # Whichever limit is reached first. The data is lost with the pod anyway,
+    # because there is no volume for it.
+    retention: 24h
+    retentionSize: 1GB
+
+grafana:
+  admin:
+    # Created by bootstrap/up.sh. If the chart generated the password, it would be a
+    # new one each time Argo CD renders the chart.
+    existingSecret: grafana-admin
+  grafana.ini:
+    plugins:
+      # Otherwise Grafana downloads extra plugins, in whatever version is current.
+      preinstall_disabled: true
+  # A pod that only "helm test" would use.
+  testFramework:
+    enabled: false
+
+# Leaves out the dashboards for operating systems that aren't used here.
+nodeExporter:
+  operatingSystems:
+    aix:
+      enabled: false
+    darwin:
+      enabled: false

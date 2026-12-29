@@ -1,0 +1,39 @@
+# Prometheus, Alertmanager and Grafana, and the operator that turns ServiceMonitors
+# into Prometheus configuration.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kube-prometheus-stack
+  namespace: argocd
+  annotations:
+    # Before the sample app, because this defines the ServiceMonitor kind.
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers:
+    # Explained in metrics-server.yaml.
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  # The chart comes from its own repository, and its values from this one.
+  sources:
+    - repoURL: https://prometheus-community.github.io/helm-charts
+      chart: kube-prometheus-stack
+      targetRevision: 96.11.1
+      helm:
+        valueFiles:
+          - $values/apps/values/kube-prometheus-stack.yaml
+    # Only gives the files above a name to refer to. It deploys nothing.
+    - repoURL: {{ .Values.repoURL | quote }}
+      targetRevision: {{ .Values.revision | quote }}
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    # Created by bootstrap/up.sh, because Grafana's password has to be there first.
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      # A client-side apply keeps a copy of each resource in an annotation, and the
+      # Prometheus CRDs are larger than an annotation can be.
+      - ServerSideApply=true

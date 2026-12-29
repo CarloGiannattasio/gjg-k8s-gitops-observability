@@ -318,7 +318,7 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       - name: Lint the charts
-        run: helm lint --strict charts/sample-app apps
+        run: helm lint --strict charts/sample-app charts/observability apps
 
       - name: Test the rendered manifests
         run: python -m pytest -v tests
@@ -339,6 +339,9 @@ jobs:
               done
             done
           done
+
+      - name: Render the observability chart
+        run: helm template observability charts/observability > rendered/observability.yaml
 
       - name: Render the Applications
         run: |
@@ -520,6 +523,9 @@ jobs:
           docker ps --all
           test -z "$(docker ps --all --quiet)"
 
+      - name: Note how much disk space is in use before the platform
+        run: echo "DISK_BEFORE_MB=$(df -m / | awk 'NR == 2 { print $3 }')" >> "$GITHUB_ENV"
+
       # The image for this commit isn't published. The nodes can't see the
       # runner's images either, so create the cluster first and copy it to them.
       - name: Build the image and load it into the cluster
@@ -547,6 +553,16 @@ jobs:
       - name: Check that sync waves wait for each other
         run: scripts/check-waves.sh
 
+      - name: Check that Prometheus scrapes everything and raises no false alerts
+        run: scripts/check-prometheus.sh
+
+      - name: Check that Grafana shows the app's traffic
+        run: scripts/check-grafana.sh
+
+      # Not sooner, because a new autoscaler isn't Healthy until it has CPU readings.
+      - name: Check that a hard refresh finds no differences
+        run: scripts/check-hard-refresh.sh
+
       - name: Check that the pods run the image built from this commit
         run: |
           images="$(kubectl get pods --namespace sample-app --output jsonpath='{.items[*].spec.containers[*].image}')"
@@ -561,6 +577,10 @@ jobs:
 
       - name: Check that autoscaling works alongside Argo CD
         run: scripts/check-autoscaling.sh
+
+      # After the load, so that the peaks include it.
+      - name: Report memory and disk use
+        run: scripts/report-resources.sh
 
       # Keep this after the other checks, because it adds a local commit.
       - name: Check that make up can run again, and warns about unpushed commits

@@ -13,6 +13,10 @@ snapshot() {
     custom-columns=NAME:.metadata.name,GENERATION:.metadata.generation
   echo "Admin password last set: $(kubectl get secret argocd-secret --namespace argocd \
     --output 'go-template={{index .data "admin.passwordMtime" | base64decode}}')"
+  # The version goes up with every change, so this notices a new password without
+  # printing it.
+  echo "Grafana password version: $(kubectl get secret grafana-admin --namespace monitoring \
+    --output jsonpath='{.metadata.uid} {.metadata.resourceVersion}')"
 }
 
 before="$(snapshot)"

@@ -61,10 +61,25 @@ def test_charts_from_elsewhere_are_pinned_to_an_exact_version():
                 assert re.fullmatch(r"\d+\.\d+\.\d+", source["targetRevision"]), name
 
 
-def test_the_app_deploys_after_the_metrics_its_autoscaler_needs():
-    applications = render()
+def test_the_app_deploys_after_everything_it_relies_on():
+    waves = {name: wave(application) for name, application in render().items()}
 
-    assert wave(applications["metrics-server"]) < wave(applications["sample-app"])
+    # The autoscaler reads metrics-server. The stack defines the ServiceMonitor kind.
+    assert waves["metrics-server"] < waves["sample-app"]
+    assert waves["kube-prometheus-stack"] < waves["observability"] < waves["sample-app"]
+
+
+def test_the_monitoring_stack_is_applied_by_the_server():
+    options = render()["kube-prometheus-stack"]["spec"]["syncPolicy"]["syncOptions"]
+
+    # Its CRDs are too large for the annotation that a client-side apply adds.
+    assert "ServerSideApply=true" in options
+
+
+def test_the_app_is_monitored():
+    (source,) = sources(render()["sample-app"])
+
+    assert source["helm"]["valuesObject"]["monitoring"] == {"enabled": True}
 
 
 def test_the_app_runs_its_charts_own_version_unless_a_tag_is_given():
