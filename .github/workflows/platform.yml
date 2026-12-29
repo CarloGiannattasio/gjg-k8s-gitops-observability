@@ -1,0 +1,58 @@
+name: Platform
+
+on:
+  # No branch filter, so pull requests into any branch are checked.
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Actions are pinned by commit SHA because a tag can be moved to other code.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Install the pinned linter
+        run: python -m pip install -r requirements-dev.txt
+
+      # --strict fails on warnings too, so they can't build up unnoticed.
+      - name: Lint YAML
+        run: yamllint --strict .
+
+  # The only check that main requires. Add every new job to "needs", or its
+  # failure won't block a merge.
+  pipeline:
+    name: pipeline
+    needs:
+      - lint
+    # Without always(), a failed job would cause this one to be skipped, and
+    # GitHub counts a skipped required check as passing.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Show job results
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: echo "$RESULTS"
+
+      # A skipped job is allowed, because some jobs don't run for forks.
+      - name: Fail if any job failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1

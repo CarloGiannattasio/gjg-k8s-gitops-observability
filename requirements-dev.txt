@@ -1,0 +1,2 @@
+# Tools for checking this repository. CI installs the same versions.
+yamllint==1.38.0
