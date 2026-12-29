@@ -93,7 +93,7 @@ def expect_rejection(page, url, sign, find_problems):
     print(f"OK: a page with {sign} is rejected, because {problems[0]}")
 
 
-def take(page, url, find_problems, name, part="body"):
+def take(page, url, find_problems, name, part=None):
     page.goto(url)
     deadline = time.monotonic() + 60
     while problems := check(page, find_problems):
@@ -104,7 +104,8 @@ def take(page, url, find_problems, name, part="body"):
     page.wait_for_timeout(2000)
     IMAGES.mkdir(parents=True, exist_ok=True)
     image = IMAGES / name
-    page.locator(part).screenshot(path=image)
+    # Without a part, the whole window.
+    (page.locator(part) if part else page).screenshot(path=image)
     print(f"OK: {name} shows everything it should, and has {image.stat().st_size // 1024} KB")
 
 
@@ -120,9 +121,9 @@ def log_in(context, url, login):
 
 def take_grafana(new_context, password):
     dashboard = f"{GRAFANA}/d/{DASHBOARD['uid']}"
-    expect_rejection(new_context(500).new_page(), dashboard, "input[type=password]", dashboard_problems)
+    expect_rejection(new_context(1180, 500).new_page(), dashboard, "input[type=password]", dashboard_problems)
 
-    context = new_context(500)
+    context = new_context(1180, 500)
     log_in(context, f"{GRAFANA}/login", {"user": "admin", "password": password})
     page = context.new_page()
     # Prometheus keeps metrics for one day, so there is nothing this old.
@@ -143,17 +144,22 @@ def take_argocd(new_context, password, applications):
 
     overview = f"{ARGOCD}/applications?view=tiles"
     root = f"{ARGOCD}/applications/argocd/root?view=tree"
-    logged_out = new_context(800).new_page()
+    logged_out = new_context(1400, 940).new_page()
     expect_rejection(logged_out, overview, "input[type=password]", all_in_list)
     expect_rejection(logged_out, root, "input[type=password]", all_in_tree)
 
-    context = new_context(800)
+    context = new_context(1400, 940)
     context.add_init_script(
         f"localStorage.setItem('view_preferences', {json.dumps(json.dumps(ARGOCD_PREFERENCES))})"
     )
     log_in(context, f"{ARGOCD}/api/v1/session", {"username": "admin", "password": password})
     page = context.new_page()
     take(page, overview, all_in_list, "argocd-applications.png")
+    # TRIAL
+    page.set_viewport_size({"width": 1180, "height": 700})
+    page.goto(f"{ARGOCD}/applications?view=list")
+    page.wait_for_timeout(5000)
+    page.screenshot(path=IMAGES / "trial-list.png")
     # Only the tree, because the header shows the email address of the latest commit's author.
     take(page, root, all_in_tree, "argocd-root.png", part=".application-details__tree")
 
@@ -164,9 +170,9 @@ def main():
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
 
-        # Always the same size. Two pixels for each point keep the text sharp.
-        def new_context(height):
-            return browser.new_context(viewport={"width": 1180, "height": height}, device_scale_factor=2)
+        # Two pixels for each point keep the text sharp.
+        def new_context(width, height):
+            return browser.new_context(viewport={"width": width, "height": height}, device_scale_factor=2)
 
         if ui == "grafana":
             take_grafana(new_context, password)

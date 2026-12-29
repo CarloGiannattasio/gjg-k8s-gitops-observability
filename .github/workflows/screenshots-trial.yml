@@ -59,3 +59,4 @@ jobs:
             docs/screenshots/grafana-dashboard.png
             docs/screenshots/argocd-applications.png
             docs/screenshots/argocd-root.png
+            docs/screenshots/trial-list.png
