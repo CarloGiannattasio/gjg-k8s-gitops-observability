@@ -414,12 +414,29 @@ jobs:
 
       # From another pod, by name, so the request uses cluster DNS and the
       # Service. kubectl port-forward would connect straight to a pod instead.
+      #
+      # A finished rollout means that the pods are ready, not that every node already
+      # routes the Service to them. Until then, connections are refused, so try for up
+      # to 50 seconds. An HTTP error is an answer from the app, so it fails at once.
       - name: Get the health endpoint through the Service
         run: |
           kubectl run client --image="$IMAGE" --restart=Never --command -- \
             python -c '
+          import time
+          from urllib.error import HTTPError, URLError
           from urllib.request import urlopen
-          response = urlopen("http://sample-app/healthz", timeout=10)
+
+          for attempt in range(1, 11):
+              try:
+                  response = urlopen("http://sample-app/healthz", timeout=3)
+                  break
+              except HTTPError:
+                  raise
+              except URLError as error:
+                  print(f"Attempt {attempt} failed: {error}")
+                  time.sleep(2)
+          else:
+              raise SystemExit("The Service never accepted a connection")
           print(response.status, response.read().decode())
           '
           kubectl wait pod/client --for=jsonpath='{.status.phase}'=Succeeded --timeout=1m
