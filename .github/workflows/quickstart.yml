@@ -1,0 +1,73 @@
+# Runs the quickstart in README.md the way a visitor would: on a new machine, from a fresh
+# clone of main, with the published image and without logging in to a registry. Start it
+# with: gh workflow run quickstart.yml --ref main
+#
+# It isn't part of the Platform workflow, because a new version of the image is only
+# published after that one has passed.
+name: Quickstart
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quickstart:
+    name: quickstart
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        # Naming bash turns on pipefail, which the default shell leaves off.
+        shell: bash
+    steps:
+      # Only to read the README. The quickstart makes its own clone.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The prerequisites that a runner doesn't have in the right version.
+      - name: Install kind and kubectl
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376  # v1.15.2
+        with:
+          version: v0.33.0
+          kubectl_version: v1.37.4
+          install_only: true
+
+      - name: Install Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
+        with:
+          version: v4.3.3
+
+      # Without this, a private package would only show up ten minutes later, as an
+      # Application that never gets healthy.
+      - name: Check that the image can be read without a login
+        run: |
+          version="$(sed -n 's/^appVersion: "\(.*\)"$/\1/p' charts/sample-app/Chart.yaml)"
+          image="ghcr.io/carlogiannattasio/sample-app:$version"
+          docker manifest inspect "$image" || {
+            echo "::error::Can't read $image. Has it been published, and is the package public?"
+            exit 1
+          }
+
+      # Copied from the README each time, so this can't test anything else.
+      - name: Run the quickstart as written
+        run: |
+          sed -n '/^## Quickstart$/,/^## /p' README.md |
+            sed -n '/^```sh$/,/^```$/p' | grep -v '^```' > "$RUNNER_TEMP/quickstart.sh"
+          cat "$RUNNER_TEMP/quickstart.sh"
+          test "$(wc -l < "$RUNNER_TEMP/quickstart.sh")" -le 3
+          mkdir "$RUNNER_TEMP/visitor"
+          cd "$RUNNER_TEMP/visitor"
+          bash -ex "$RUNNER_TEMP/quickstart.sh"
+
+      - name: Check that the platform and the app are healthy
+        run: |
+          cd "$RUNNER_TEMP/visitor/gjg-k8s-gitops-observability"
+          scripts/check-quickstart.sh
+
+      - name: Show the platform's state for debugging
+        if: failure()
+        run: scripts/show-debug-info.sh
