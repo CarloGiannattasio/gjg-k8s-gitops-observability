@@ -35,12 +35,136 @@ jobs:
       - name: Lint YAML
         run: yamllint --strict .
 
+  # Runs the same make commands a user would. The checks are in order: each one
+  # relies on the cluster state the previous one left behind.
+  cluster:
+    name: cluster (${{ matrix.arch }})
+    strategy:
+      # Let both finish, to show whether a failure affects one architecture.
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          # Most Macs are arm64, so the node image has to work there too.
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        # Naming bash turns on pipefail, which the default shell leaves off.
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Only the tools. Creating the cluster is the job of "make up".
+      - name: Install kind and kubectl
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376  # v1.15.2
+        with:
+          version: v0.33.0
+          kubectl_version: v1.37.4
+          install_only: true
+
+      # Runners may come with other versions, so show which ones are in use.
+      - name: Show tool versions
+        run: |
+          kind version
+          kubectl version --client
+          docker version
+
+      - name: Check that make up stops early when a tool is missing
+        run: |
+          for missing in docker kind kubectl; do
+            # Runners have every tool, so hide one behind a PATH without it.
+            path="$(mktemp -d)"
+            for tool in bash dirname env make docker kind kubectl; do
+              if [ "$tool" != "$missing" ]; then
+                ln -s "$(command -v "$tool")" "$path/$tool"
+              fi
+            done
+            if output="$(PATH="$path" make up 2>&1)"; then
+              echo "::error::make up succeeded without $missing"
+              exit 1
+            fi
+            echo "$output"
+            grep --quiet --line-regexp "Missing tools: $missing" <<<"$output" || {
+              echo "::error::The error doesn't say that $missing is missing"
+              exit 1
+            }
+          done
+
+          if output="$(DOCKER_HOST=unix:///nonexistent.sock make up 2>&1)"; then
+            echo "::error::make up succeeded without a Docker daemon"
+            exit 1
+          fi
+          echo "$output"
+          grep --quiet "Can't reach Docker" <<<"$output" || {
+            echo "::error::The error doesn't say that Docker is unreachable"
+            exit 1
+          }
+
+          # Cluster nodes are containers, and the runner starts with none.
+          docker ps --all
+          test -z "$(docker ps --all --quiet)"
+
+      - name: Create the cluster
+        run: make up
+
+      - name: Check for one control-plane node and two workers, all Ready
+        run: |
+          make status
+          kubectl get nodes --no-headers | awk '{print $2, $3}' | LC_ALL=C sort > actual.txt
+          printf '%s\n' 'Ready <none>' 'Ready <none>' 'Ready control-plane' > expected.txt
+          diff expected.txt actual.txt
+
+      # Kubernetes gives every node a new UID when it joins, so the UIDs change
+      # if the cluster is recreated, even though the names stay the same.
+      - name: Check that a second make up keeps the same cluster
+        run: |
+          kubectl get nodes --output custom-columns=NAME:.metadata.name,UID:.metadata.uid | tee before.txt
+          make up
+          kubectl get nodes --output custom-columns=NAME:.metadata.name,UID:.metadata.uid > after.txt
+          diff before.txt after.txt
+
+      - name: Check that make down removes the cluster
+        run: |
+          make down
+          docker ps --all
+          test -z "$(docker ps --all --quiet)"
+          test -z "$(kubectl config get-contexts --output name)"
+          if make status; then
+            echo "::error::make status succeeded without a cluster"
+            exit 1
+          fi
+
+      - name: Show cluster state for debugging
+        if: failure()
+        run: |
+          # Keep going when a command fails, because the cluster may be broken.
+          set +e
+          docker ps --all
+          kubectl get nodes --output wide
+          kubectl describe nodes
+          kubectl get pods --all-namespaces --output wide
+          kubectl get events --all-namespaces --sort-by=.lastTimestamp
+          for node in $(docker ps --all --quiet); do
+            docker logs --tail 50 "$node"
+          done
+          df -h /
+          free -m
+          exit 0
+
   # The only check that main requires. Add every new job to "needs", or its
   # failure won't block a merge.
   pipeline:
     name: pipeline
     needs:
       - lint
+      - cluster
     # Without always(), a failed job would cause this one to be skipped, and
     # GitHub counts a skipped required check as passing.
     if: always()
