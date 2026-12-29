@@ -8,7 +8,7 @@ export CLUSTER_NAME := gitops-platform
 KUBECTL := kubectl --context kind-$(CLUSTER_NAME)
 
 .PHONY: up cluster status argocd-ui argocd-password grafana-ui grafana-password \
-	prometheus-ui alertmanager-ui down
+	prometheus-ui alertmanager-ui demo-errors demo-latency demo-restarts alert-logs down
 
 # Safe to run again: it keeps a cluster that already exists. BRANCH and IMAGE_TAG
 # are optional, and described in README.md.
@@ -60,6 +60,24 @@ alertmanager-ui:
 	@bootstrap/check-tools.sh kubectl
 	@echo "Open http://localhost:9093"
 	@$(KUBECTL) port-forward service/kube-prometheus-stack-alertmanager --namespace monitoring 9093:9093
+
+# Each of these makes one alert fire. README.md says how long that takes.
+demo-errors:
+	@bootstrap/check-tools.sh kubectl
+	@scripts/demo-traffic.sh /fail
+
+demo-latency:
+	@bootstrap/check-tools.sh kubectl
+	@scripts/demo-traffic.sh /slow
+
+demo-restarts:
+	@bootstrap/check-tools.sh kubectl
+	@scripts/demo-restarts.sh
+
+# Shows every notification so far, and new ones until it is stopped with Ctrl+C.
+alert-logs:
+	@bootstrap/check-tools.sh kubectl
+	@$(KUBECTL) logs deployment/alert-receiver --namespace monitoring --follow
 
 # Also removes the cluster's entry from the kubectl settings.
 down:

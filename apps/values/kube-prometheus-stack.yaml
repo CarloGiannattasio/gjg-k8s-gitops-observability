@@ -41,6 +41,38 @@ prometheus:
     retention: 24h
     retentionSize: 1GB
 
+alertmanager:
+  config:
+    route:
+      # Everything else goes to the "null" receiver, which is the chart's default. The
+      # Alertmanager UI still shows those alerts, but nobody is notified.
+      #
+      # A list here replaces the chart's list, so its Watchdog route is repeated.
+      routes:
+        - receiver: "null"
+          matchers:
+            - alertname = "Watchdog"
+        # The sample app's chart gives its alerts this label.
+        - receiver: sample-app
+          matchers:
+            - app = "sample-app"
+          # One notification for each kind of alert.
+          group_by: [alertname]
+          # Demo values, so that notifications arrive soon. The first is how long to
+          # collect alerts before notifying, and the second is how long to wait before
+          # sending an update, such as "resolved". In production, 30s and 5m are usual.
+          group_wait: 10s
+          group_interval: 30s
+    receivers:
+      - name: "null"
+      # Every destination listed here gets each notification, so a second one only
+      # needs another entry, next to webhook_configs. The route stays the same.
+      - name: sample-app
+        webhook_configs:
+          # Logs what it gets. See charts/observability.
+          - url: http://alert-receiver.monitoring.svc:8080/
+            send_resolved: true
+
 grafana:
   admin:
     # Created by bootstrap/up.sh. If the chart generated the password, it would be a

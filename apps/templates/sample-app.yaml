@@ -21,6 +21,11 @@ spec:
           tag: {{ .Values.sampleApp.imageTag | quote }}
         monitoring:
           enabled: true
+        # Lets the alert demos cause errors and slow responses. That is fine here: the
+        # cluster is on one computer, serves no real users, and nothing outside it can
+        # reach the app. The chart leaves this off, for clusters where that isn't so.
+        demoEndpoints:
+          enabled: true
   destination:
     server: https://kubernetes.default.svc
     namespace: sample-app

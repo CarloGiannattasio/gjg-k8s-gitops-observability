@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # The version that kube-prometheus-stack installs. The alert rules are tested with
+  # its promtool, and scripts/check-alerts.sh fails if the platform runs another one.
+  PROMETHEUS_VERSION: 3.17.0
+
 jobs:
   lint:
     name: lint
@@ -317,9 +322,22 @@ jobs:
           tar --extract --gzip --file kubeconform-linux-amd64.tar.gz --directory bin kubeconform
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
+      # Part of the Prometheus download. The checksum belongs to PROMETHEUS_VERSION.
+      - name: Install promtool
+        env:
+          SHA256: 9a73a05033c76ccec9dba2285eabdd897d347186908fa79417356f915fdb9427
+        run: |
+          cd "$RUNNER_TEMP"
+          name="prometheus-$PROMETHEUS_VERSION.linux-amd64"
+          curl --fail --silent --show-error --location --remote-name \
+            "https://github.com/prometheus/prometheus/releases/download/v$PROMETHEUS_VERSION/$name.tar.gz"
+          echo "$SHA256  $name.tar.gz" | sha256sum --check
+          tar --extract --gzip --file "$name.tar.gz" --directory bin --strip-components 1 "$name/promtool"
+
       - name: Lint the charts
         run: helm lint --strict charts/sample-app charts/observability apps
 
+      # Includes the unit tests for the alert rules.
       - name: Test the rendered manifests
         run: python -m pytest -v tests
 
@@ -489,7 +507,10 @@ jobs:
     name: platform
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # Takes 17 to 22 minutes. About 7 of those are the alert demos, which can't be much
+    # faster: a problem has to last a minute before its alert fires. Checking them in a
+    # job of their own would mean building the whole platform twice.
+    timeout-minutes: 35
     defaults:
       run:
         # Naming bash turns on pipefail, which the default shell leaves off.
@@ -598,6 +619,10 @@ jobs:
       # After the load, so that the peaks include it.
       - name: Report memory and disk use
         run: scripts/report-resources.sh
+
+      # After every check that expects no alerts.
+      - name: Check that each demo fires its alert and notifies the receiver
+        run: scripts/check-alerts.sh
 
       # Keep this after the other checks, because it adds a local commit.
       - name: Check that make up can run again, and warns about unpushed commits

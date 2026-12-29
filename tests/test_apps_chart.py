@@ -82,6 +82,13 @@ def test_the_app_is_monitored():
     assert source["helm"]["valuesObject"]["monitoring"] == {"enabled": True}
 
 
+def test_the_platform_turns_on_the_demo_endpoints():
+    (source,) = sources(render()["sample-app"])
+
+    # The alert demos need them. The app's own chart leaves them off.
+    assert source["helm"]["valuesObject"]["demoEndpoints"] == {"enabled": True}
+
+
 def test_the_app_runs_its_charts_own_version_unless_a_tag_is_given():
     def tag(applications):
         (source,) = sources(applications["sample-app"])
