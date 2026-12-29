@@ -158,6 +158,117 @@ jobs:
           free -m
           exit 0
 
+  # Runs on the same Python version as the image.
+  app-tests:
+    name: app tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Install the pinned dependencies
+        run: python -m pip install --require-hashes -r requirements-dev.txt
+
+      - name: Run the tests
+        run: python -m pytest -v
+
+  # Builds the image and runs it the way Kubernetes will. Nothing is published.
+  # Each architecture builds on its own kind of runner, so the image can be run
+  # there too, without emulation.
+  app-image:
+    name: app image (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        # Naming bash turns on pipefail, which the default shell leaves off.
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Copies the whole build context into an empty image and lists it.
+      - name: Check that only needed files are sent to the build
+        run: |
+          printf 'FROM scratch\nCOPY . /\n' |
+            docker build --file - --output type=local,dest=context app
+          (cd context && find * -type f | LC_ALL=C sort) | tee actual.txt
+          (cd app && git ls-files requirements.txt sample_app | LC_ALL=C sort) > expected.txt
+          diff expected.txt actual.txt
+
+      - name: Build the image
+        run: |
+          docker build --tag sample-app:ci app
+          test "$(docker image inspect --format '{{.Architecture}}' sample-app:ci)" = "${{ matrix.arch }}"
+
+      - name: Start it with a read-only filesystem and no capabilities
+        run: |
+          docker run --detach --name sample-app --publish 8000:8000 \
+            --read-only --cap-drop ALL --security-opt no-new-privileges \
+            sample-app:ci
+
+      - name: Check the health and metrics endpoints
+        run: |
+          curl --fail --silent --show-error --retry 15 --retry-delay 1 --retry-all-errors \
+            http://localhost:8000/healthz
+          curl --fail --silent --show-error http://localhost:8000/readyz
+          curl --fail --silent --show-error http://localhost:8000/items/1
+          curl --fail --silent --show-error http://localhost:8000/metrics | tee metrics.txt
+          grep --quiet '^http_requests_total{method="GET",route="/items/{item_id}",status="200"} 1.0$' metrics.txt
+
+      - name: Check that it runs as a numeric non-root user
+        run: |
+          user="$(docker image inspect --format '{{.Config.User}}' sample-app:ci)"
+          uid="$(docker exec sample-app id -u)"
+          echo "Image user: $user, running as: $uid"
+          [[ "$user" =~ ^[1-9][0-9]*(:[0-9]+)?$ ]]
+          test "$uid" = "${user%%:*}"
+
+      - name: Check that it stays up
+        run: |
+          sleep 10
+          docker ps --all
+          test "$(docker inspect --format '{{.State.Running}}' sample-app)" = true
+          curl --fail --silent --show-error http://localhost:8000/healthz
+
+      # The restart demo stops the container this way. Exit code 0 means it shut
+      # down by itself. 137 would mean it had to be killed.
+      - name: Check that SIGTERM to PID 1 stops it cleanly
+        run: |
+          docker exec sample-app sh -c 'kill -TERM 1'
+          code="$(timeout 30 docker wait sample-app)"
+          echo "Exit code: $code"
+          docker logs sample-app 2>&1 | tail -n 5
+          test "$code" = 0
+
+      - name: Show container state for debugging
+        if: failure()
+        run: |
+          docker ps --all
+          docker inspect sample-app || true
+          docker logs sample-app || true
+
   # The only check that main requires. Add every new job to "needs", or its
   # failure won't block a merge.
   pipeline:
@@ -165,6 +276,8 @@ jobs:
     needs:
       - lint
       - cluster
+      - app-tests
+      - app-image
     # Without always(), a failed job would cause this one to be skipped, and
     # GitHub counts a skipped required check as passing.
     if: always()
