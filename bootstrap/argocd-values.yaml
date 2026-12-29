@@ -57,3 +57,15 @@ notifications:
   enabled: false
 applicationSet:
   replicas: 0  # generates Applications from templates
+
+redis:
+  image:
+    # The official image, which the chart would otherwise pull from Amazon's public
+    # registry. That one limits anonymous downloads by IP address, and refused GitHub's
+    # shared runners with "429 Too Many Requests". Docker Hub has the same image and
+    # doesn't limit those runners. The cluster's node image comes from there too.
+    #
+    # The chart has no setting for a digest, but accepts one after the tag. It covers
+    # amd64 and arm64. When the chart version changes, use the Redis version it names.
+    repository: docker.io/library/redis
+    tag: 8.6.4-alpine@sha256:2cc044fc5a07c9b701f8f1255a309ae9ad7856e694ac03513bf3648c01e40763
