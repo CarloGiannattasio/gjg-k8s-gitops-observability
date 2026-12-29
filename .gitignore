@@ -1,0 +1,32 @@
+# Secrets. This repository is public.
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.secret
+secrets/
+
+# Cluster credentials
+.kube/
+kubeconfig
+kubeconfig.*
+*.kubeconfig
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Build output and local tools
+.tmp-tools/
+build/
+dist/
+*.tar
+*.tgz
+
+# macOS
+.DS_Store
