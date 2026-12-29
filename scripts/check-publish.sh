@@ -25,15 +25,16 @@ set_version() {
 }
 
 # Usage: publish IMAGE
+# The prefix keeps GitHub from showing the errors this test expects as real ones.
 publish() {
-  IMAGE="$1" "$copy/scripts/publish-image.sh"
+  IMAGE="$1" "$copy/scripts/publish-image.sh" 2>&1 | sed 's/^/| /'
 }
 
 # Usage: expect_failure IMAGE MESSAGE
 # The message shows that it stopped for the right reason, before building.
 expect_failure() {
   local output
-  if output="$(publish "$1" 2>&1)"; then
+  if output="$(publish "$1")"; then
     fail "Publishing $1 succeeded, but should have failed with: $2"
   fi
   echo "$output"
@@ -79,7 +80,7 @@ echo "--- The same version again, with different code"
 before="$(digest 1.2.3)"
 # Without a change, a rebuild could have the same digest and hide an overwrite.
 echo "# Changed by the test" >> "$copy/app/sample_app/main.py"
-output="$(publish "$IMAGE" 2>&1)" || fail "Publishing an existing version failed: $output"
+output="$(publish "$IMAGE")" || fail "Publishing an existing version failed: $output"
 echo "$output"
 grep --quiet "already published" <<<"$output" || fail "It doesn't say that the version was skipped"
 [ "$(digest 1.2.3)" = "$before" ] || fail "Version 1.2.3 was overwritten"
