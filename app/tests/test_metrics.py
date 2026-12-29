@@ -1,7 +1,6 @@
 import pytest
 
 
-
 def test_different_path_values_share_one_route_label(service):
     service.http.get("/items/1")
     service.http.get("/items/2")
