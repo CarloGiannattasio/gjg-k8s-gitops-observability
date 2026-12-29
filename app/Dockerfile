@@ -2,6 +2,9 @@
 # covers every architecture, so amd64 and arm64 both build from it.
 FROM python:3.14.11-slim-trixie@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
 
+# GitHub uses this label to link the published package to its repository.
+LABEL org.opencontainers.image.source=https://github.com/CarloGiannattasio/gjg-k8s-gitops-observability
+
 WORKDIR /srv
 
 # Installed before the code is copied, so a code change reuses this layer.
