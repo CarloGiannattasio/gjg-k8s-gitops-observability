@@ -19,6 +19,13 @@ section "Argo CD controller logs" \
 section "Argo CD repo server logs" kubectl logs deployment/argocd-repo-server --namespace argocd --tail 100
 section "Pods" kubectl get pods --all-namespaces --output wide
 section "Sample app" kubectl describe deployments,replicasets,pods,hpa --namespace sample-app
+section "Monitoring stack" kubectl describe pods,prometheuses,alertmanagers --namespace monitoring
+section "Prometheus Operator logs" \
+  kubectl logs deployment/kube-prometheus-stack-operator --namespace monitoring --tail 100
+section "Prometheus logs" \
+  kubectl logs prometheus-kube-prometheus-stack-prometheus-0 --namespace monitoring --tail 100
+section "Grafana logs" \
+  kubectl logs deployment/kube-prometheus-stack-grafana --namespace monitoring --all-containers --tail 100
 section "Events" kubectl get events --all-namespaces --sort-by=.lastTimestamp
 section "Nodes" kubectl describe nodes
 section "Disk space" df -h /

@@ -29,6 +29,15 @@ wait_for() {
   echo "OK: $description"
 }
 
+# Usage: open_ui TARGET URL
+# Runs a make target that opens a UI, waits until it answers, and closes it when
+# the script ends.
+open_ui() {
+  trap 'kill $(jobs -p) 2>/dev/null || true; wait' EXIT
+  make "$1" &
+  wait_for 120 "$1 answers" curl --fail --silent --output /dev/null "$2"
+}
+
 # Usage: application NAME JSONPATH
 application() {
   kubectl get application "$1" --namespace argocd --output "jsonpath={$2}"

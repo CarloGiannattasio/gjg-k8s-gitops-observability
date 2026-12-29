@@ -5,9 +5,7 @@ source scripts/lib.sh
 
 ui=http://localhost:8080
 
-make argocd-ui &
-trap 'kill "$!" 2>/dev/null || true' EXIT
-wait_for 60 "the UI answers" curl --fail --silent --output /dev/null "$ui"
+open_ui argocd-ui "$ui"
 
 # Piped, so that the password never shows up in a process list or in the log.
 make --silent argocd-password |
