@@ -50,7 +50,30 @@ jobs:
           make demo-latency &
           scripts/check-grafana.sh || true
           wait
-      - run: scripts/take-screenshots.sh
+      - name: Take the screenshots, and look for the passwords in the output and the process list
+        run: |
+          while sleep 0.2; do ps -eo args --no-headers; done > processes.txt &
+          scripts/take-screenshots.sh 2>&1 | tee output.txt
+          kill %1
+          grep --quiet take-screenshots.py processes.txt
+          for target in grafana-password argocd-password; do
+            if grep --quiet --fixed-strings --file <(make --silent "$target") output.txt processes.txt; then
+              echo "::error::Found a password from $target"
+              exit 1
+            fi
+          done
+          echo "OK: no password in $(wc -l < processes.txt) process lines or in the output"
+      - name: Check that a cut-off tree and a wrong password fail
+        run: |
+          mkdir -p saved && cp docs/screenshots/*.png saved/
+          source scripts/lib.sh
+          open_ui argocd-ui http://localhost:8080
+          sed -i 's/height=800, part/height=700, part/' scripts/take-screenshots.py
+          if make --silent argocd-password | python scripts/take-screenshots.py argocd root sample-app; then exit 1; fi
+          if echo not-the-password | python scripts/take-screenshots.py argocd root > wrong.txt 2>&1; then exit 1; fi
+          cat wrong.txt
+          if grep --quiet not-the-password wrong.txt; then exit 1; fi
+          cp saved/*.png docs/screenshots/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: always()
         with:
@@ -59,4 +82,3 @@ jobs:
             docs/screenshots/grafana-dashboard.png
             docs/screenshots/argocd-applications.png
             docs/screenshots/argocd-root.png
-            docs/screenshots/trial-list.png

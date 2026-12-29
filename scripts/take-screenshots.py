@@ -18,14 +18,22 @@ from playwright.sync_api import Error, sync_playwright
 REPOSITORY = Path(__file__).resolve().parent.parent
 IMAGES = REPOSITORY / "docs" / "screenshots"
 
+# Narrow enough for the text to stay readable in the README.
+WIDTH = 1180
+
 GRAFANA = "http://localhost:3000"
 DASHBOARD = json.loads((REPOSITORY / "charts/observability/dashboards/sample-app.json").read_text())
 # What the earlier checks sent requests to.
 ROUTES = ["/items/{item_id}", "/fail", "/slow"]
 
 ARGOCD = "http://localhost:8080"
-# Collapses the menu and the filters, which would take up a third of the picture.
+# Collapses the menu and the filters, to leave more room for the applications.
 ARGOCD_PREFERENCES = {"version": 5, "hideSidebar": True, "appList": {"hideFilters": True}}
+
+
+def is_cut_off(page, item):
+    box = item.bounding_box()
+    return box is None or box["y"] + box["height"] > page.viewport_size["height"]
 
 
 def dashboard_problems(page):
@@ -40,6 +48,8 @@ def dashboard_problems(page):
             problems.append(f"{title} has no data")
         elif not panel.locator("canvas").count():
             problems.append(f"{title} has no graph")
+        elif is_cut_off(page, panel):
+            problems.append(f"{title} doesn't fit in the window")
         # The legend lists the routes that Grafana got data for.
         for route in ROUTES:
             if not panel.get_by_text(route, exact=True).count():
@@ -47,28 +57,19 @@ def dashboard_problems(page):
     return problems
 
 
-def list_problems(page, applications):
+def application_problems(page, applications, item_class, name_class):
     problems = []
     for name in applications:
-        tile = page.locator(".applications-list__entry").filter(
-            has=page.locator(f'.applications-list__title:text-is("{name}")')
-        )
-        states = " ".join(tile.locator('[qe-id="applications-tiles-health-status"]').all_inner_texts()).split()
-        if states != ["Healthy", "Synced"]:
-            problems.append(f"{name} is {' '.join(states) or 'missing'}")
-    return problems
-
-
-def tree_problems(page, applications):
-    problems = []
-    for name in applications:
-        node = page.locator(".application-resource-tree__node--application").filter(
-            has=page.locator(f'.application-resource-tree__node-title:text-is("{name}")')
-        )
+        item = page.locator(item_class).filter(has=page.locator(f'{name_class}:text-is("{name}")'))
+        if item.count() != 1:
+            problems.append(f"{name} is missing")
+            continue
+        # The icons have these titles. A message can follow the state.
         for state in ["Healthy", "Synced"]:
-            # A health message can follow the state.
-            if node.locator(f'[title^="{state}"]').count() != 1:
-                problems.append(f"{name} isn't shown as {state}")
+            if not item.locator(f'[title^="{state}"]').count():
+                problems.append(f"{name} isn't {state}")
+        if is_cut_off(page, item):
+            problems.append(f"{name} doesn't fit in the window")
     return problems
 
 
@@ -93,7 +94,8 @@ def expect_rejection(page, url, sign, find_problems):
     print(f"OK: a page with {sign} is rejected, because {problems[0]}")
 
 
-def take(page, url, find_problems, name, part=None):
+def take(page, url, find_problems, name, height, part=None):
+    page.set_viewport_size({"width": WIDTH, "height": height})
     page.goto(url)
     deadline = time.monotonic() + 60
     while problems := check(page, find_problems):
@@ -121,14 +123,14 @@ def log_in(context, url, login):
 
 def take_grafana(new_context, password):
     dashboard = f"{GRAFANA}/d/{DASHBOARD['uid']}"
-    expect_rejection(new_context(1180, 500).new_page(), dashboard, "input[type=password]", dashboard_problems)
+    expect_rejection(new_context().new_page(), dashboard, "input[type=password]", dashboard_problems)
 
-    context = new_context(1180, 500)
+    context = new_context()
     log_in(context, f"{GRAFANA}/login", {"user": "admin", "password": password})
     page = context.new_page()
     # Prometheus keeps metrics for one day, so there is nothing this old.
     expect_rejection(page, f"{dashboard}?from=now-3d&to=now-2d", "text=No data", dashboard_problems)
-    take(page, f"{dashboard}?from=now-15m&to=now", dashboard_problems, "grafana-dashboard.png")
+    take(page, f"{dashboard}?from=now-15m&to=now", dashboard_problems, "grafana-dashboard.png", height=500)
 
 
 def take_argocd(new_context, password, applications):
@@ -136,32 +138,31 @@ def take_argocd(new_context, password, applications):
     if "root" not in applications:
         sys.exit("::error::The root Application isn't in the list")
 
-    def all_in_list(page):
-        return list_problems(page, applications)
+    def list_problems(page):
+        return application_problems(
+            page, applications, ".applications-list__entry", ".applications-list__table-row-name"
+        )
 
-    def all_in_tree(page):
-        return tree_problems(page, applications)
+    def tree_problems(page):
+        return application_problems(
+            page, applications, ".application-resource-tree__node--application", ".application-resource-tree__node-title"
+        )
 
-    overview = f"{ARGOCD}/applications?view=tiles"
+    overview = f"{ARGOCD}/applications?view=list"
     root = f"{ARGOCD}/applications/argocd/root?view=tree"
-    logged_out = new_context(1400, 940).new_page()
-    expect_rejection(logged_out, overview, "input[type=password]", all_in_list)
-    expect_rejection(logged_out, root, "input[type=password]", all_in_tree)
+    logged_out = new_context().new_page()
+    expect_rejection(logged_out, overview, "input[type=password]", list_problems)
+    expect_rejection(logged_out, root, "input[type=password]", tree_problems)
 
-    context = new_context(1400, 940)
+    context = new_context()
     context.add_init_script(
         f"localStorage.setItem('view_preferences', {json.dumps(json.dumps(ARGOCD_PREFERENCES))})"
     )
     log_in(context, f"{ARGOCD}/api/v1/session", {"username": "admin", "password": password})
     page = context.new_page()
-    take(page, overview, all_in_list, "argocd-applications.png")
-    # TRIAL
-    page.set_viewport_size({"width": 1180, "height": 700})
-    page.goto(f"{ARGOCD}/applications?view=list")
-    page.wait_for_timeout(5000)
-    page.screenshot(path=IMAGES / "trial-list.png")
+    take(page, overview, list_problems, "argocd-applications.png", height=520)
     # Only the tree, because the header shows the email address of the latest commit's author.
-    take(page, root, all_in_tree, "argocd-root.png", part=".application-details__tree")
+    take(page, root, tree_problems, "argocd-root.png", height=800, part=".application-details__tree")
 
 
 def main():
@@ -171,8 +172,8 @@ def main():
         browser = playwright.chromium.launch()
 
         # Two pixels for each point keep the text sharp.
-        def new_context(width, height):
-            return browser.new_context(viewport={"width": width, "height": height}, device_scale_factor=2)
+        def new_context():
+            return browser.new_context(viewport={"width": WIDTH, "height": 800}, device_scale_factor=2)
 
         if ui == "grafana":
             take_grafana(new_context, password)
