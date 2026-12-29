@@ -46,3 +46,18 @@ monitoring:
     # The error and latency alerts stay quiet below this, over all pods together. In
     # production, choose a rate below the quietest hour that should still be watched.
     minimumRequestsPerSecond: 1
+
+# Blocks all network traffic of the release's namespace, except Prometheus scraping the
+# app, and the app looking up names. Users of the app are blocked too, so this is off
+# until you know who has to reach it.
+#
+# It covers every pod in the namespace, including those of other releases, so give the
+# app a namespace of its own. The cluster's network plugin has to support policies. One
+# that doesn't ignores them without a warning.
+networkPolicy:
+  enabled: false
+  # Where Prometheus runs. A pod has to match both the namespace and the labels.
+  prometheus:
+    namespace: monitoring
+    podLabels:
+      app.kubernetes.io/name: prometheus
