@@ -553,14 +553,15 @@ jobs:
       - name: Check that sync waves wait for each other
         run: scripts/check-waves.sh
 
-      - name: Check that a hard refresh finds no differences
-        run: scripts/check-hard-refresh.sh
-
       - name: Check that Prometheus scrapes everything and raises no false alerts
         run: scripts/check-prometheus.sh
 
       - name: Check that Grafana shows the app's traffic
         run: scripts/check-grafana.sh
+
+      # Not sooner, because a new autoscaler isn't Healthy until it has CPU readings.
+      - name: Check that a hard refresh finds no differences
+        run: scripts/check-hard-refresh.sh
 
       - name: Check that the pods run the image built from this commit
         run: |
