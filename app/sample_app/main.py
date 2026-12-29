@@ -9,8 +9,10 @@ from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, generate_l
 
 from sample_app.metrics import MetricsMiddleware
 
-# Well above the latency alert's threshold of 0.5 seconds.
-SLOW_SECONDS = 1
+# Well above the latency alert's threshold of 0.5 seconds, and in the bucket that ends
+# at 1. Prometheus only knows which bucket a request fell into and estimates the p95
+# within its limits, so this reads as 0.975. In the next bucket, it would read as 2.4.
+SLOW_SECONDS = 0.8
 
 
 def create_app(clock=time.perf_counter) -> FastAPI:

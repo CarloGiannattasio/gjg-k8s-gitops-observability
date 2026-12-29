@@ -130,6 +130,8 @@ Each notification is one line, with `FIRING` when a problem starts and `RESOLVED
 - **Errors and latency:** the command sends requests for two and a half minutes. The alert arrives within two minutes, and is resolved about a minute and a half after the requests end. If you press Ctrl+C, the requests carry on inside the pods until their time is up.
 - **Restarts:** the command stops the app in one pod twice, and Kubernetes starts it again. The alert arrives about a minute later and is resolved after 10 minutes. Kubernetes waits longer before each restart, so running this again soon takes more time. While the alert is active, more restarts don't send another notification.
 
+The latency alert reports about 975 ms, although `/slow` takes 800. Prometheus only knows that the requests took between 500 ms and 1 second, the limits of their histogram bucket, and estimates the p95 within that range.
+
 The error and latency alerts ignore anything below 1 request per second, where a single failure would be a large share of the traffic.
 
 **These timings are for demos.** One minute would report many problems that go away by themselves. [`values.yaml`](charts/sample-app/values.yaml) suggests durations for production, under `monitoring.alerts`. How long Alertmanager waits before it notifies is set in [`apps/values/kube-prometheus-stack.yaml`](apps/values/kube-prometheus-stack.yaml).
@@ -163,7 +165,7 @@ A small FastAPI service in [`app/`](app/) that reports its own metrics. It liste
 | `/metrics` | Metrics in Prometheus format |
 | `/items/{item_id}` | Example endpoint. The ID must be a whole number. |
 | `/fail` | Returns a 500. Needs `DEMO_ENDPOINTS=true`, otherwise 404. |
-| `/slow` | Takes one second. Needs `DEMO_ENDPOINTS=true`, otherwise 404. |
+| `/slow` | Takes 0.8 seconds. Needs `DEMO_ENDPOINTS=true`, otherwise 404. |
 
 | Metric | Type | Labels |
 | --- | --- | --- |
