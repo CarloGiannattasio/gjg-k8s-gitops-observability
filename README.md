@@ -50,12 +50,13 @@ The app's dashboard is at <http://localhost:3000/d/sample-app>. The first `make 
 
 ### Settings
 
-Both are optional. Pass them every time you run `make up`, because leaving one out goes back to its default.
+All are optional. Pass `BRANCH` and `IMAGE_TAG` every time you run `make up`, because leaving one out goes back to its default.
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
 | `BRANCH` | The branch you have checked out | Which branch to deploy. It has to be on GitHub. |
 | `IMAGE_TAG` | `appVersion` in [`Chart.yaml`](charts/sample-app/Chart.yaml) | Which version of the sample app to run |
+| `SLACK_WEBHOOK_URL` | What the last run used, or no Slack | Where to [send alerts in Slack](#send-alerts-to-slack). It is a password, so set it in the environment and not after `make up`. |
 
 ```sh
 make up BRANCH=main
@@ -125,10 +126,12 @@ Follow the notifications in a second terminal:
 make alert-logs
 ```
 
-Each notification is one line, with `FIRING` when a problem starts and `RESOLVED` when it is over.
+Each notification is one line, with `FIRING` when a problem starts and `RESOLVED` when it is over. A second line with `SLACK` shows the message that would go to [Slack](#send-alerts-to-slack), unless you have set that up.
 
 - **Errors and latency:** the command sends requests for two and a half minutes. The alert arrives within two minutes, and is resolved about a minute and a half after the requests end. If you press Ctrl+C, the requests carry on inside the pods until their time is up.
 - **Restarts:** the command stops the app in one pod twice, and Kubernetes starts it again. The alert arrives about a minute later and is resolved after 10 minutes. Kubernetes waits longer before each restart, so running this again soon takes more time. While the alert is active, more restarts don't send another notification.
+
+The latency alert reports about 975 ms, although `/slow` takes 800. Prometheus only knows that the requests took between 500 ms and 1 second, the limits of their histogram bucket, and estimates the p95 within that range.
 
 The error and latency alerts ignore anything below 1 request per second, where a single failure would be a large share of the traffic.
 
@@ -138,7 +141,44 @@ The error and latency alerts ignore anything below 1 request per second, where a
 
 The first two demos need the app's `/fail` and `/slow` endpoints. They are off in the chart, and only [this platform](apps/templates/sample-app.yaml) turns them on. That is acceptable because the cluster runs on one computer, has no real users, and can't be reached from outside.
 
-CI runs all three commands. It also tests the rules with [promtool](https://prometheus.io/docs/prometheus/latest/configuration/unit_testing_rules/), including cases where they have to stay quiet, in [`tests/alert_rules.yaml`](tests/alert_rules.yaml).
+CI runs all three commands, and checks both the notification and the Slack message. It also tests the rules with [promtool](https://prometheus.io/docs/prometheus/latest/configuration/unit_testing_rules/), including cases where they have to stay quiet, in [`tests/alert_rules.yaml`](tests/alert_rules.yaml).
+
+### Send alerts to Slack
+
+Every alert of the sample app also goes to Slack, with its name, severity and summary, and whether it is firing or resolved. This is optional. Without a webhook, those messages go to the in-cluster receiver.
+
+1. [Create a Slack app](https://api.slack.com/apps) from scratch, in your workspace.
+2. Under **Incoming Webhooks**, turn them on, choose **Add New Webhook to Workspace** and pick a channel.
+3. Copy the webhook URL. Anyone who has it can post to that channel, so treat it like a password.
+4. Give it to `make up`. `read` waits for you to paste the URL and press Enter. It doesn't show it, and keeps it out of your shell history.
+
+```sh
+read -rs SLACK_WEBHOOK_URL
+export SLACK_WEBHOOK_URL
+make up
+unset SLACK_WEBHOOK_URL
+```
+
+What `make up` does with it:
+
+| `SLACK_WEBHOOK_URL` | Result |
+| --- | --- |
+| A webhook URL | Stores it, and replaces the one from an earlier run |
+| Not set, or empty | Keeps what is there. In a new cluster, messages go to the in-cluster receiver. |
+| `off` | Removes the webhook. Messages go to the in-cluster receiver again. |
+| Anything else | Stops before changing anything, without showing the value |
+
+To remove the webhook, run `SLACK_WEBHOOK_URL=off make up`. This doesn't cancel it in Slack. If it has leaked, delete it in the Slack app's settings.
+
+A change takes effect within two minutes, without a restart. `make up` stores the URL in a Kubernetes Secret, Kubernetes updates the file that Alertmanager sees, and Alertmanager reads that file for each message. The URL isn't in Git, in the logs or in the configuration that the Alertmanager UI shows. It is readable for anyone with access to the cluster's Secrets.
+
+**In CI:** save the webhook as a repository secret. This command asks for the value, so it stays out of your shell history too:
+
+```sh
+gh secret set SLACK_WEBHOOK_URL
+```
+
+Only runs on `main` and manual runs use it. They send five messages: three alerts that fire and two that are resolved. They fail if Slack doesn't accept one of them. Pull requests, and repositories without the secret, use the in-cluster receiver.
 
 ### Alerts you can expect
 
@@ -163,7 +203,7 @@ A small FastAPI service in [`app/`](app/) that reports its own metrics. It liste
 | `/metrics` | Metrics in Prometheus format |
 | `/items/{item_id}` | Example endpoint. The ID must be a whole number. |
 | `/fail` | Returns a 500. Needs `DEMO_ENDPOINTS=true`, otherwise 404. |
-| `/slow` | Takes one second. Needs `DEMO_ENDPOINTS=true`, otherwise 404. |
+| `/slow` | Takes 0.8 seconds. Needs `DEMO_ENDPOINTS=true`, otherwise 404. |
 
 | Metric | Type | Labels |
 | --- | --- | --- |

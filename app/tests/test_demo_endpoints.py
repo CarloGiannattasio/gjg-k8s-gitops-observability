@@ -18,11 +18,12 @@ def test_fail_returns_a_counted_server_error_when_enabled(demo_service):
     ]
 
 
-def test_slow_takes_longer_than_the_alert_threshold_when_enabled(demo_service):
+def test_slow_lands_in_the_first_bucket_above_the_alert_threshold_when_enabled(demo_service):
     assert demo_service.http.get("/slow").status_code == 200
 
+    # Any higher, and the alert would report a p95 far above the real time.
     buckets = demo_service.latency_buckets("/slow")
-    assert buckets["+Inf"] == 1
+    assert buckets["1.0"] == 1
     assert buckets["0.5"] == 0
 
 

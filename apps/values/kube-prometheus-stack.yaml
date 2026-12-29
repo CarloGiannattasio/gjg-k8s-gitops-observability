@@ -42,6 +42,10 @@ prometheus:
     retentionSize: 1GB
 
 alertmanager:
+  alertmanagerSpec:
+    # Created by bootstrap/up.sh. Mounted as files in /etc/alertmanager/secrets/<name>/.
+    secrets:
+      - slack-webhook
   config:
     route:
       # Everything else goes to the "null" receiver, which is the chart's default. The
@@ -65,13 +69,32 @@ alertmanager:
           group_interval: 30s
     receivers:
       - name: "null"
-      # Every destination listed here gets each notification, so a second one only
-      # needs another entry, next to webhook_configs. The route stays the same.
+      # Both destinations get each notification. If one fails, the other isn't affected.
       - name: sample-app
         webhook_configs:
           # Logs what it gets. See charts/observability.
           - url: http://alert-receiver.monitoring.svc:8080/
             send_resolved: true
+        slack_configs:
+          # Holds the Slack webhook, or the receiver's address if there is none. It is a
+          # file because anyone who can open the Alertmanager UI can read this
+          # configuration. The file is read for each message, so a change needs no restart.
+          - api_url_file: /etc/alertmanager/secrets/slack-webhook/url
+            send_resolved: true
+            title: '{{ .Status | toUpper }}: {{ .CommonLabels.alertname }}'
+            # By default, the title links to Alertmanager, which Slack users can't reach.
+            title_link: ""
+            # What phone and desktop notifications show.
+            fallback: '{{ .Status | toUpper }}: {{ .CommonLabels.alertname }}'
+            fields:
+              - title: Severity
+                value: '{{ .CommonLabels.severity }}'
+            # One line for each alert. Two pods can have the same alert, and one of them
+            # can be resolved before the other.
+            text: |-
+              {{ range .Alerts -}}
+              {{ .Annotations.summary }} ({{ .Status }})
+              {{ end }}
 
 grafana:
   admin:

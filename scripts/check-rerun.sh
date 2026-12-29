@@ -17,6 +17,9 @@ snapshot() {
   # printing it.
   echo "Grafana password version: $(kubectl get secret grafana-admin --namespace monitoring \
     --output jsonpath='{.metadata.uid} {.metadata.resourceVersion}')"
+  # The second run has no SLACK_WEBHOOK_URL, and has to keep what is there.
+  echo "Slack webhook version: $(kubectl get secret slack-webhook --namespace monitoring \
+    --output jsonpath='{.metadata.uid} {.metadata.resourceVersion}')"
 }
 
 before="$(snapshot)"

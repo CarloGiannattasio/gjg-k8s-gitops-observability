@@ -3,6 +3,10 @@
 # Checks that it fires in Prometheus without setting off another one, and that the
 # notification reaches the receiver. The first two also have to be resolved again.
 #
+# Each notification also goes to Slack. Without a webhook, those messages reach the
+# receiver too, and their text is checked. With one, Alertmanager's own metrics show
+# whether Slack accepted them.
+#
 # Run it after the checks that expect no alerts.
 #
 # PROMETHEUS_VERSION is the version of promtool that tested the rules.
@@ -10,6 +14,7 @@ cd "$(dirname "$0")/.."
 source scripts/lib.sh
 
 prometheus=http://localhost:9090
+alertmanager=http://localhost:9093
 log="$(mktemp)"
 
 # The sample app's alerts and their states. That includes pending ones, so an alert
@@ -44,6 +49,34 @@ check_demo() {
   wait "$demo" || fail "make $1 failed"
 }
 
+# What Slack would show, without the time and the parts that differ in each run.
+slack_messages() {
+  sed -n -E 's/^[^ ]+ SLACK //p' "$log" |
+    sed -E 's/ [0-9.]+(%|ms|s) / N /; s/Pod [^ ]+ /Pod NAME /' |
+    LC_ALL=C sort
+}
+
+# Usage: slack_accepted NUMBER
+slack_accepted() {
+  local counts accepted failed
+  counts="$(slack_counts)" || return 1
+  read -r accepted failed <<<"$counts"
+  if [ "$failed" -gt 0 ]; then
+    fail "Alertmanager gave up on $failed Slack message(s). The debugging step shows the reason in its log"
+  fi
+  [ "$accepted" -eq "$1" ] || { echo "Now: $accepted"; return 1; }
+}
+
+slack_messages_are_as_expected() {
+  diff <(slack_messages) - <<'EXPECTED'
+FIRING: SampleAppHighErrorRate | Severity: critical | N of requests to sample-app are failing (firing)
+FIRING: SampleAppHighLatency | Severity: warning | The p95 latency of sample-app is N (firing)
+FIRING: SampleAppRestarting | Severity: warning | Pod NAME has restarted 2 times in 10m (firing)
+RESOLVED: SampleAppHighErrorRate | Severity: critical | N of requests to sample-app are failing (resolved)
+RESOLVED: SampleAppHighLatency | Severity: warning | The p95 latency of sample-app is N (resolved)
+EXPECTED
+}
+
 only_the_minimum_is_left() {
   local pods
   pods="$(kubectl get pods --namespace sample-app --no-headers)" || return 1
@@ -51,6 +84,7 @@ only_the_minimum_is_left() {
 }
 
 open_ui prometheus-ui "$prometheus/-/ready"
+open_ui alertmanager-ui "$alertmanager/-/ready"
 
 running="$(curl --fail --silent --show-error "$prometheus/api/v1/status/buildinfo" | jq --raw-output .data.version)"
 if [ "$running" != "$PROMETHEUS_VERSION" ]; then
@@ -73,6 +107,9 @@ wait_for 420 "the autoscaler has removed the pods it added earlier" only_the_min
 check_demo demo-restarts SampleAppRestarting
 wait_for 180 "the receiver logs that SampleAppHighLatency is resolved" logged RESOLVED SampleAppHighLatency
 
+# Three that fire and two that are resolved.
+wait_for 60 "Slack has accepted 5 messages, and Alertmanager gave up on none" slack_accepted 5
+
 echo "--- The receiver's log"
 cat "$log"
 
@@ -83,5 +120,12 @@ SampleAppHighLatency
 SampleAppRestarting
 EXPECTED
 echo "OK: each demo set off only its own alert"
+
+if slack_is_local; then
+  wait_for 30 "the receiver has the Slack message for each alert" slack_messages_are_as_expected
+else
+  [ -z "$(slack_messages)" ] || fail "The receiver got Slack messages, although there is a webhook"
+  echo "OK: the messages went to the Slack webhook. Look for them in the channel."
+fi
 
 wait_for 180 "every Application is Synced and Healthy" all_synced_and_healthy

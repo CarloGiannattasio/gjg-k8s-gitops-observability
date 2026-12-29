@@ -140,14 +140,15 @@ tests:
     alert_rule_test:
       - {eval_time: 10m, alertname: SampleAppHighErrorRate, exp_alerts: []}
 
-  # 1 in 10 requests takes between 1 and 2.5 seconds, so the slowest 5% do too.
+  # 1 in 10 requests takes between 0.5 and 1 second, so the slowest 5% do too. The p95 is
+  # halfway through those requests, so the estimate is halfway through their bucket.
   - name: 10% slow requests fire the latency alert, after 1 minute
     interval: 15s
     input_series:
       - series: http_request_duration_seconds_bucket{namespace="sample-app", job="sample-app", pod="a", route="/slow", le="0.5"}
         values: 0+135x20
       - series: http_request_duration_seconds_bucket{namespace="sample-app", job="sample-app", pod="a", route="/slow", le="1.0"}
-        values: 0+135x20
+        values: 0+150x20
       - series: http_request_duration_seconds_bucket{namespace="sample-app", job="sample-app", pod="a", route="/slow", le="2.5"}
         values: 0+150x20
       - series: http_request_duration_seconds_bucket{namespace="sample-app", job="sample-app", pod="a", route="/slow", le="+Inf"}
@@ -166,7 +167,7 @@ tests:
               namespace: sample-app
               severity: warning
             exp_annotations:
-              summary: The p95 latency of sample-app is 1.75s
+              summary: The p95 latency of sample-app is 750ms
               description: >-
                 At least 5% of requests have taken longer than 500 ms for at least 1m.
                 Find the slow route on the sample-app dashboard in Grafana.
