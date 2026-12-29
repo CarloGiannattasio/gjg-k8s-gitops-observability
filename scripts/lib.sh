@@ -81,3 +81,108 @@ slack_counts() {
     END { print accepted + 0, failed + 0 }
   '
 }
+
+# The rest is for the network checks. They use small pods as clients, and delete them
+# again with delete_clients. The label is how to find them.
+
+# Usage: start_client NAMESPACE NAME IMAGE [LABEL]
+# The pod meets the restricted Pod Security level, so it is accepted in any namespace.
+# LABEL is one line of YAML.
+start_client() {
+  kubectl apply --filename - <<YAML
+apiVersion: v1
+kind: Pod
+metadata:
+  name: $2
+  namespace: $1
+  labels:
+    network-check: client
+    ${4:-}
+spec:
+  automountServiceAccountToken: false
+  terminationGracePeriodSeconds: 0
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: client
+      image: $3
+      command: ["sleep", "3600"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop:
+            - ALL
+YAML
+  kubectl wait "pod/$2" --namespace "$1" --for=condition=Ready --timeout=2m
+}
+
+# Usage: let_clients_connect_out NAMESPACE
+# In a locked down namespace, a client's own connections are blocked too. That would
+# hide whether the app also refuses them. This lifts it for the clients only.
+let_clients_connect_out() {
+  kubectl apply --filename - <<YAML
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: network-check
+  namespace: $1
+  labels:
+    network-check: client
+spec:
+  podSelector:
+    matchLabels:
+      network-check: client
+  policyTypes: [Egress]
+  egress:
+    - {}
+YAML
+}
+
+# Usage: delete_clients NAMESPACE...
+delete_clients() {
+  local namespace
+  for namespace in "$@"; do
+    kubectl delete pods,networkpolicies --namespace "$namespace" --selector network-check=client
+  done
+}
+
+# Usage: connect NAMESPACE POD HOST[:PORT]/PATH
+# Prints the HTTP status, or what went wrong. A blocked connection gets no reply at
+# all, so it is the only case that prints "timed out". A name that can't be looked up,
+# or a port where nothing listens, prints something else.
+connect() {
+  kubectl exec "$2" --namespace "$1" -- python -c '
+import http.client
+import sys
+
+
+def attempt(address):
+    host, _, path = address.partition("/")
+    connection = http.client.HTTPConnection(host, timeout=3)
+    try:
+        connection.connect()
+    except TimeoutError:
+        return "timed out"
+    except OSError as error:
+        return f"{type(error).__name__}: {error}"
+    connection.request("GET", "/" + path)
+    return connection.getresponse().status
+
+
+print(attempt(sys.argv[1]))
+' "$3"
+}
+
+gets() {
+  local result
+  result="$(connect "$2" "$3" "$4")" || return 1
+  [ "$result" = "$1" ] || { echo "Now: $result"; return 1; }
+}
+
+# Usage: expect RESULT NAMESPACE POD HOST[:PORT]/PATH
+# Tries for a minute, because a changed policy takes a moment to reach every node.
+expect() {
+  wait_for 60 "$2/$3 to $4: $1" gets "$@"
+}
