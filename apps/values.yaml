@@ -1,0 +1,10 @@
+# The root Application fills these in. See bootstrap/up.sh.
+
+# This repository, and the branch to deploy from. Every source that points here
+# has to use both, so that one branch describes the whole platform.
+repoURL: ""
+revision: ""
+
+sampleApp:
+  # Empty means the version in charts/sample-app/Chart.yaml.
+  imageTag: ""

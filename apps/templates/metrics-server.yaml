@@ -1,0 +1,32 @@
+# Reports how much CPU and memory pods use. The autoscaler and "kubectl top" need it.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: metrics-server
+  namespace: argocd
+  annotations:
+    # Lower waves go first, and each has to be Healthy before the next one starts.
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers:
+    # When this file is removed from Git, also delete what it deployed. Without
+    # this, only the Application would go, and its resources would stay behind.
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://kubernetes-sigs.github.io/metrics-server
+    chart: metrics-server
+    targetRevision: 3.14.0
+    helm:
+      valuesObject:
+        args:
+          # Nodes in kind sign their own certificates, so they can't be verified.
+          # Don't use this on a real cluster.
+          - --kubelet-insecure-tls
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

@@ -1,0 +1,15 @@
+# Settings for the Argo CD chart. bootstrap/up.sh installs it and pins its version.
+
+configs:
+  params:
+    # Serve the UI over plain HTTP. It is only reachable by port-forward, and
+    # this avoids a browser warning about a self-signed certificate.
+    server.insecure: true
+
+# Parts this platform doesn't use, turned off to save memory.
+dex:
+  enabled: false  # single sign-on
+notifications:
+  enabled: false
+applicationSet:
+  replicas: 0  # generates Applications from templates
