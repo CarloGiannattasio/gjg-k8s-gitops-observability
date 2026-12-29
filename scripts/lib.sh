@@ -56,3 +56,28 @@ all_synced_and_healthy() {
     END { exit !(root && !waiting) }
   ' <<<"$states"
 }
+
+# Where "make up" sends the Slack messages when there is no webhook.
+LOCAL_SLACK=http://alert-receiver.monitoring.svc:8080/slack
+
+# Succeeds if the Slack messages go to the in-cluster receiver. Never prints the
+# address, because a real one is a password.
+slack_is_local() {
+  local address
+  address="$(kubectl get secret slack-webhook --namespace monitoring \
+    --output go-template='{{.data.url | base64decode}}')" || fail "Can't read the Secret slack-webhook"
+  [ "$address" = "$LOCAL_SLACK" ]
+}
+
+# Prints how many Slack messages were accepted, and how many Alertmanager gave up on.
+# A message that got through on a second attempt only counts as accepted. Needs
+# "open_ui alertmanager-ui".
+slack_counts() {
+  curl --fail --silent --show-error http://localhost:9093/metrics | awk '
+    !/integration="slack"/ { next }
+    /^alertmanager_notification_requests_total/ { accepted += $NF }
+    /^alertmanager_notification_requests_failed_total/ { accepted -= $NF }
+    /^alertmanager_notifications_failed_total/ { failed += $NF }
+    END { print accepted + 0, failed + 0 }
+  '
+}

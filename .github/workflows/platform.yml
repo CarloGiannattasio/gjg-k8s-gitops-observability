@@ -538,7 +538,7 @@ jobs:
         with:
           version: v4.3.3
 
-      - name: Check that make up stops early without a branch it can deploy
+      - name: Check that make up stops early when a setting is wrong
         run: |
           expect_error() {
             if output="$(make up 2>&1)"; then
@@ -551,6 +551,25 @@ jobs:
               exit 1
             }
           }
+
+          # It could be a real webhook with a typing error, so the error must not repeat it.
+          for webhook in \
+            http://hooks.slack.com/services/T000/B000/madeup \
+            https://hooks.slack.com/services/T000/B000 \
+            https://hooks.slack.com.example.com/services/T000/B000/madeup \
+            '"https://hooks.slack.com/services/T000/B000/madeup"'; do
+            SLACK_WEBHOOK_URL="$webhook" expect_error "SLACK_WEBHOOK_URL doesn't look like"
+            if grep --quiet 'T000' <<<"$output"; then
+              echo "::error::The error repeats the webhook"
+              exit 1
+            fi
+          done
+
+          if output="$(make up SLACK_WEBHOOK_URL=https://hooks.slack.com/services/T000/B000/madeup 2>&1)"; then
+            echo "::error::make up accepted a webhook on the command line"
+            exit 1
+          fi
+          grep --quiet "Set SLACK_WEBHOOK_URL in the environment" <<<"$output"
 
           git switch --detach
           expect_error "Can't tell which branch to deploy"
@@ -582,7 +601,12 @@ jobs:
           echo "BRANCH=$HEAD_BRANCH" >> "$GITHUB_ENV"
           echo "IMAGE_TAG=ci" >> "$GITHUB_ENV"
 
+      # Only this step gets the webhook. Pull requests never do, and send the messages to
+      # the in-cluster receiver instead. The same happens if the secret isn't set, because
+      # it is then empty.
       - name: Start the platform
+        env:
+          SLACK_WEBHOOK_URL: ${{ github.event_name != 'pull_request' && secrets.SLACK_WEBHOOK_URL || '' }}
         run: make up
 
       - name: Check that every Application is Synced and Healthy
@@ -623,6 +647,11 @@ jobs:
       # After every check that expects no alerts.
       - name: Check that each demo fires its alert and notifies the receiver
         run: scripts/check-alerts.sh
+
+      # Sends test alerts, so it only runs where they can't reach the real channel.
+      - name: Check that the Slack webhook can be set, kept and removed
+        if: github.event_name == 'pull_request'
+        run: scripts/check-slack-webhook.sh
 
       # Keep this after the other checks, because it adds a local commit.
       - name: Check that make up can run again, and warns about unpushed commits
