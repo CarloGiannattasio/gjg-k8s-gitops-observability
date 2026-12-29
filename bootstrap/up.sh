@@ -7,8 +7,20 @@ cd "$(dirname "$0")/.."
 
 : "${CLUSTER_NAME:?is not set. Run this script with: make up}"
 
+# Keeps an existing cluster, so "make up" is safe to run again.
 create_cluster() {
-  kind create cluster --name "$CLUSTER_NAME" --config cluster/kind.yaml
+  # Listed on its own line so that an error from kind stops the script. Inside
+  # the "if", it would look the same as "no cluster yet".
+  local clusters
+  clusters="$(kind get clusters)"
+
+  if grep --quiet --line-regexp "$CLUSTER_NAME" <<<"$clusters"; then
+    echo "Cluster $CLUSTER_NAME already exists, so it is kept. To start over, run make down first."
+    # Restores access if the kubectl settings were lost or changed.
+    kind export kubeconfig --name "$CLUSTER_NAME"
+  else
+    kind create cluster --name "$CLUSTER_NAME" --config cluster/kind.yaml
+  fi
 }
 
 # kind returns before the nodes are Ready, and later steps need somewhere to
