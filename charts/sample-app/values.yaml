@@ -28,7 +28,21 @@ resources:
 demoEndpoints:
   enabled: false
 
-# Needs the Prometheus Operator, which defines the ServiceMonitor kind.
+# Needs the Prometheus Operator, which defines the ServiceMonitor and PrometheusRule
+# kinds.
 monitoring:
   enabled: false
+  # The alerts look at one minute of traffic at a time, so keep this at 15s or less.
   scrapeInterval: 15s
+  alerts:
+    # How long a problem has to last before its alert fires. These are demo values: a
+    # minute is short enough to watch, but would also report problems that go away by
+    # themselves. In production, start with 5m for errors and 10m for latency.
+    errorRateFor: 1m
+    latencyFor: 1m
+    # Two restarts within this time fire an alert. Kubernetes waits up to five minutes
+    # between restarts, so in production use 30m, or the alert can come and go.
+    restartWindow: 10m
+    # The error and latency alerts stay quiet below this, over all pods together. In
+    # production, choose a rate below the quietest hour that should still be watched.
+    minimumRequestsPerSecond: 1
