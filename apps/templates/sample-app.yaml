@@ -19,6 +19,8 @@ spec:
       valuesObject:
         image:
           tag: {{ .Values.sampleApp.imageTag | quote }}
+        monitoring:
+          enabled: true
   destination:
     server: https://kubernetes.default.svc
     namespace: sample-app

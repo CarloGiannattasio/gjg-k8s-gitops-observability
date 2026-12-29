@@ -16,6 +16,11 @@ REPO_URL=https://github.com/CarloGiannattasio/gjg-k8s-gitops-observability.git
 BRANCH="${BRANCH:-}"
 IMAGE_TAG="${IMAGE_TAG:-}"
 
+# Always this cluster, whichever one kubectl happens to be pointing at.
+kubectl() {
+  command kubectl --context "kind-$CLUSTER_NAME" "$@"
+}
+
 # Runs before anything is created. Otherwise a missing branch would only show up
 # later, as a sync error inside Argo CD.
 check_branch() {
@@ -55,10 +60,31 @@ install_argocd() {
     --values bootstrap/argocd-values.yaml
 }
 
+# Grafana reads its admin password from this Secret when it first starts. An existing
+# one is kept, because Grafana wouldn't notice a new password.
+create_grafana_password() {
+  # Applying it, unlike creating it, also works when it already exists.
+  kubectl create namespace monitoring --dry-run=client --output yaml | kubectl apply --filename -
+
+  # Read on its own line so that an error from kubectl stops the script, instead of
+  # looking like a missing Secret.
+  local existing
+  existing="$(kubectl get secret grafana-admin --namespace monitoring --ignore-not-found --output name)"
+  if [ -n "$existing" ]; then
+    echo "Grafana already has a password, so it is kept."
+    return
+  fi
+
+  # Piped, so that the password never shows up in a process list or in the output.
+  head -c 24 /dev/urandom | base64 | tr -d '\n' |
+    kubectl create secret generic grafana-admin --namespace monitoring \
+      --from-literal=admin-user=admin --from-file=admin-password=/dev/stdin
+}
+
 # The only Application applied by hand. It renders the chart in apps/, which
 # holds all the others, so adding one means adding a file there.
 apply_root_application() {
-  kubectl --context "kind-$CLUSTER_NAME" apply --filename - <<YAML
+  kubectl apply --filename - <<YAML
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -94,8 +120,10 @@ bootstrap/check-tools.sh docker git helm kind kubectl
 check_branch
 bootstrap/create-cluster.sh
 install_argocd
+create_grafana_password
 apply_root_application
 
 echo
 echo "Argo CD is now deploying the platform, which takes a few minutes."
 echo "Follow it with make status, or open the UI with make argocd-ui."
+echo "When it has finished, make grafana-ui opens the dashboards."
