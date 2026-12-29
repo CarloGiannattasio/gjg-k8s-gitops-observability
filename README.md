@@ -84,8 +84,8 @@ CI does the same for every pull request.
 | --- | --- | --- |
 | `metrics-server` | 0 | Reports CPU and memory use, which the autoscaler needs |
 | `kube-prometheus-stack` | 0 | Prometheus, Alertmanager and Grafana, in the `monitoring` namespace |
-| `observability` | 1 | The Grafana dashboard for the sample app |
-| `sample-app` | 2 | The app in this repository, in the `sample-app` namespace |
+| `observability` | 1 | The Grafana dashboard for the sample app, and a receiver that logs its alerts |
+| `sample-app` | 2 | The app in this repository and its alerts, in the `sample-app` namespace |
 
 Lower waves go first, and each one has to be healthy before the next starts. Argo CD applies new commits by itself, removes what is no longer in Git, and undoes changes made directly to the cluster.
 
@@ -109,9 +109,40 @@ The sample app's dashboard shows three things for each route:
 | Error rate | Share of requests that ended in a 5xx. It reads 0 when there is traffic without errors, and is empty when there is no traffic. |
 | p95 latency | 95% of requests were at least this fast |
 
+### Trigger an alert
+
+The sample app has three alerts. They are defined in [its chart](charts/sample-app/templates/prometheusrule.yaml), and each one has a command that sets it off.
+
+| Command | Alert | Fires when | Severity |
+| --- | --- | --- | --- |
+| `make demo-errors` | `SampleAppHighErrorRate` | More than 5% of requests have failed for 1 minute | critical |
+| `make demo-latency` | `SampleAppHighLatency` | p95 latency has been above 500 ms for 1 minute | warning |
+| `make demo-restarts` | `SampleAppRestarting` | A container has restarted at least twice within 10 minutes | warning |
+
+Follow the notifications in a second terminal:
+
+```sh
+make alert-logs
+```
+
+Each notification is one line, with `FIRING` when a problem starts and `RESOLVED` when it is over.
+
+- **Errors and latency:** the command sends requests for two and a half minutes. The alert arrives within two minutes, and is resolved about a minute and a half after the requests end. If you press Ctrl+C, the requests carry on inside the pods until their time is up.
+- **Restarts:** the command stops the app in one pod twice, and Kubernetes starts it again. The alert arrives about a minute later and is resolved after 10 minutes. Kubernetes waits longer before each restart, so running this again soon takes more time. While the alert is active, more restarts don't send another notification.
+
+The error and latency alerts ignore anything below 1 request per second, where a single failure would be a large share of the traffic.
+
+**These timings are for demos.** One minute would report many problems that go away by themselves. [`values.yaml`](charts/sample-app/values.yaml) suggests durations for production, under `monitoring.alerts`. How long Alertmanager waits before it notifies is set in [`apps/values/kube-prometheus-stack.yaml`](apps/values/kube-prometheus-stack.yaml).
+
+**How an alert reaches the log:** Prometheus fires it, and Alertmanager sends every alert with the label `app: sample-app` to a small [receiver](charts/observability/files/alert-receiver.py) in the cluster. No account is needed for this.
+
+The first two demos need the app's `/fail` and `/slow` endpoints. They are off in the chart, and only [this platform](apps/templates/sample-app.yaml) turns them on. That is acceptable because the cluster runs on one computer, has no real users, and can't be reached from outside.
+
+CI runs all three commands. It also tests the rules with [promtool](https://prometheus.io/docs/prometheus/latest/configuration/unit_testing_rules/), including cases where they have to stay quiet, in [`tests/alert_rules.yaml`](tests/alert_rules.yaml).
+
 ### Alerts you can expect
 
-`Watchdog` always fires, to show that alerts get from Prometheus to Alertmanager. CI checks that nothing else is active once the platform has started.
+`Watchdog` always fires, to show that alerts get from Prometheus to Alertmanager. CI checks that nothing else is active once the platform has started, before it runs the demos.
 
 Heavy load on the sample app can add `CPUThrottlingHigh` and `KubeHpaMaxedOut`, because the app reaches its CPU limit and its maximum number of pods. `InfoInhibitor` appears next to low-severity alerts like these, and is only used to silence them.
 
@@ -186,11 +217,11 @@ By default, this runs the version in `Chart.yaml`, which has to be [released](#r
 | `autoscaling.enabled` | `true` | Scales between 2 and 5 pods on CPU use. Needs metrics-server. |
 | `replicaCount` | `2` | Number of pods when autoscaling is off |
 | `demoEndpoints.enabled` | `false` | Adds `/fail` and `/slow` |
-| `monitoring.enabled` | `false` | Adds a ServiceMonitor. Needs the Prometheus Operator. |
+| `monitoring.enabled` | `false` | Adds a ServiceMonitor and the alerts. Needs the Prometheus Operator. |
 
 [`values.yaml`](charts/sample-app/values.yaml) has the rest.
 
-Test the rendered manifests, with Helm installed:
+Test the rendered manifests, with Helm and the `promtool` from [Prometheus](https://prometheus.io/download/) v3.17.0 installed:
 
 ```sh
 python -m pip install -r requirements-dev.txt
