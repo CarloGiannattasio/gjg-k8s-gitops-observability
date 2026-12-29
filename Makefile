@@ -7,11 +7,17 @@ export CLUSTER_NAME := gitops-platform
 # to be pointing at.
 KUBECTL := kubectl --context kind-$(CLUSTER_NAME)
 
+# On the command line, the webhook would end up in the shell history and in the list of
+# running processes.
+ifeq ($(origin SLACK_WEBHOOK_URL),command line)
+$(error Set SLACK_WEBHOOK_URL in the environment instead, as described in README.md)
+endif
+
 .PHONY: up cluster status argocd-ui argocd-password grafana-ui grafana-password \
 	prometheus-ui alertmanager-ui demo-errors demo-latency demo-restarts alert-logs down
 
-# Safe to run again: it keeps a cluster that already exists. BRANCH and IMAGE_TAG
-# are optional, and described in README.md.
+# Safe to run again: it keeps a cluster that already exists. BRANCH, IMAGE_TAG and
+# SLACK_WEBHOOK_URL are optional, and described in README.md.
 up:
 	@bootstrap/up.sh
 

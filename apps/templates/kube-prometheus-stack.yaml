@@ -27,7 +27,7 @@ spec:
       ref: values
   destination:
     server: https://kubernetes.default.svc
-    # Created by bootstrap/up.sh, because Grafana's password has to be there first.
+    # Created by bootstrap/up.sh, because it puts two Secrets there first.
     namespace: monitoring
   syncPolicy:
     automated:
