@@ -109,6 +109,12 @@ The sample app's dashboard shows three things for each route:
 | Error rate | Share of requests that ended in a 5xx. It reads 0 when there is traffic without errors, and is empty when there is no traffic. |
 | p95 latency | 95% of requests were at least this fast |
 
+### Alerts you can expect
+
+`Watchdog` always fires, to show that alerts get from Prometheus to Alertmanager. CI checks that nothing else is active once the platform has started.
+
+Heavy load on the sample app can add `CPUThrottlingHigh` and `KubeHpaMaxedOut`, because the app reaches its CPU limit and its maximum number of pods. `InfoInhibitor` appears next to low-severity alerts like these, and is only used to silence them.
+
 ### Control-plane targets that are turned off
 
 Prometheus doesn't scrape etcd, the scheduler, the controller manager or kube-proxy. kind runs them with their metrics on `127.0.0.1` inside the node, where a pod can't reach them. If they were left on, they would always be reported as down, and those false alarms could hide a real one. The API server, the kubelets and CoreDNS are still scraped.

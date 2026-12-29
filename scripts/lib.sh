@@ -34,7 +34,8 @@ wait_for() {
 # the script ends.
 open_ui() {
   trap 'kill $(jobs -p) 2>/dev/null || true; wait' EXIT
-  make "$1" &
+  # Only errors, because kubectl prints a line for every request.
+  make "$1" >/dev/null &
   wait_for 120 "$1 answers" curl --fail --silent --output /dev/null "$2"
 }
 
