@@ -57,3 +57,30 @@ To change a dependency, edit the `.in` file, then regenerate the pinned lists wi
 uv pip compile --universal --python-version 3.14 --generate-hashes requirements.in -o requirements.txt
 uv pip compile --universal --python-version 3.14 --generate-hashes requirements-dev.in -o requirements-dev.txt
 ```
+
+## Install the app with Helm
+
+The chart in [`charts/sample-app`](charts/sample-app) installs the app on any Kubernetes cluster. CI tests it with [Helm](https://helm.sh/docs/intro/install/) v4.3.3.
+
+```sh
+helm install sample-app charts/sample-app
+```
+
+The default image isn't published yet, so for now this works only with an image you have built and loaded into the cluster.
+
+| Value | Default | Purpose |
+| --- | --- | --- |
+| `image.tag` | `appVersion` in `Chart.yaml` | Which version to run |
+| `autoscaling.enabled` | `true` | Scales between 2 and 5 pods on CPU use. Needs metrics-server. |
+| `replicaCount` | `2` | Number of pods when autoscaling is off |
+| `demoEndpoints.enabled` | `false` | Adds `/fail` and `/slow` |
+| `monitoring.enabled` | `false` | Adds a ServiceMonitor. Needs the Prometheus Operator. |
+
+[`values.yaml`](charts/sample-app/values.yaml) has the rest.
+
+Test the rendered manifests, with Helm installed:
+
+```sh
+python -m pip install -r requirements-dev.txt
+python -m pytest tests
+```
