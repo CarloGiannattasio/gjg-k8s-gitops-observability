@@ -9,20 +9,25 @@ from pathlib import Path
 
 import yaml
 
-CHART = Path(__file__).parent.parent / "apps"
+ROOT = Path(__file__).parent.parent
+CHART = ROOT / "apps"
 REPO_URL = "https://example.com/this-repository.git"
 BRANCH = "some/branch"
 
 
-def render(*settings: str) -> dict[str, dict]:
-    """Return the Applications by name."""
+def render_all(*settings: str) -> list[dict]:
     command = ["helm", "template", "root", str(CHART)]
     for setting in (f"repoURL={REPO_URL}", f"revision={BRANCH}", *settings):
         command += ["--set", setting]
     output = subprocess.run(command, check=True, stdout=subprocess.PIPE, text=True)
-    manifests = [m for m in yaml.safe_load_all(output.stdout) if m]
-    assert {m["kind"] for m in manifests} == {"Application"}
-    return {m["metadata"]["name"]: m for m in manifests}
+    return [m for m in yaml.safe_load_all(output.stdout) if m]
+
+
+def render(*settings: str) -> dict[str, dict]:
+    """Return the Applications by name."""
+    manifests = render_all(*settings)
+    assert {m["kind"] for m in manifests} <= {"Application", "Namespace"}
+    return {m["metadata"]["name"]: m for m in manifests if m["kind"] == "Application"}
 
 
 def sources(application: dict) -> list[dict]:
@@ -97,3 +102,29 @@ def test_the_app_runs_its_charts_own_version_unless_a_tag_is_given():
     # The app's chart treats an empty tag as "use appVersion".
     assert tag(render()) == ""
     assert tag(render("sampleApp.imageTag=ci")) == "ci"
+
+
+def test_the_apps_network_is_locked_down():
+    (source,) = sources(render()["sample-app"])
+
+    assert source["helm"]["valuesObject"]["networkPolicy"] == {"enabled": True}
+
+
+def test_the_apps_namespace_only_accepts_restricted_pods():
+    application = render()["sample-app"]
+    (namespace,) = [m for m in render_all() if m["kind"] == "Namespace"]
+    labels = namespace["metadata"]["labels"]
+
+    assert namespace["metadata"]["name"] == application["spec"]["destination"]["namespace"]
+    for mode in ("enforce", "warn", "audit"):
+        assert labels[f"pod-security.kubernetes.io/{mode}"] == "restricted", mode
+    # Only one of them may define the namespace, or the labels could go missing.
+    assert "syncOptions" not in application["spec"]["syncPolicy"]
+
+
+def test_the_enforced_rules_are_those_of_the_clusters_kubernetes_version():
+    (namespace,) = [m for m in render_all() if m["kind"] == "Namespace"]
+    images = {node["image"] for node in yaml.safe_load((ROOT / "cluster" / "kind.yaml").read_text())["nodes"]}
+
+    (minor,) = {re.search(r":(v\d+\.\d+)\.", image).group(1) for image in images}
+    assert namespace["metadata"]["labels"]["pod-security.kubernetes.io/enforce-version"] == minor

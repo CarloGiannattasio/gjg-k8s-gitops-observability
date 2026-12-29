@@ -13,13 +13,17 @@ import yaml
 CHART = Path(__file__).parent.parent / "charts" / "sample-app"
 
 
-def render(*settings: str) -> dict[str, dict]:
-    """Return the manifests by kind. The chart has at most one of each."""
+def render_all(*settings: str) -> list[dict]:
     command = ["helm", "template", "sample-app", str(CHART)]
     for setting in settings:
         command += ["--set", setting]
     output = subprocess.run(command, check=True, stdout=subprocess.PIPE, text=True)
-    manifests = [m for m in yaml.safe_load_all(output.stdout) if m]
+    return [m for m in yaml.safe_load_all(output.stdout) if m]
+
+
+def render(*settings: str) -> dict[str, dict]:
+    """Return the manifests by kind. Without network policies, there is one of each."""
+    manifests = render_all(*settings)
     by_kind = {manifest["kind"]: manifest for manifest in manifests}
     assert len(by_kind) == len(manifests), "two manifests share a kind"
     return by_kind
@@ -113,3 +117,72 @@ def test_monitoring_on_scrapes_the_service():
     assert monitor["selector"]["matchLabels"].items() <= service["metadata"]["labels"].items()
     assert endpoint["port"] in [port["name"] for port in service["spec"]["ports"]]
     assert endpoint["path"] == "/metrics"
+
+
+def network_policies(*settings: str) -> dict[str, dict]:
+    """Return what each network policy says, by name."""
+    manifests = render_all("networkPolicy.enabled=true", *settings)
+    return {m["metadata"]["name"]: m["spec"] for m in manifests if m["kind"] == "NetworkPolicy"}
+
+
+def app_labels() -> dict[str, str]:
+    return render()["Deployment"]["spec"]["selector"]["matchLabels"]
+
+
+def test_network_policies_block_every_pod_in_both_directions_by_default():
+    # An empty selector means every pod in the namespace. A direction that is listed
+    # without any rules allows nothing.
+    assert network_policies()["sample-app-deny-all"] == {
+        "podSelector": {},
+        "policyTypes": ["Ingress", "Egress"],
+    }
+
+
+def test_only_prometheus_may_connect_to_the_app():
+    policies = network_policies()
+    (name,) = [name for name, policy in policies.items() if "ingress" in policy]
+
+    assert policies[name] == {
+        "podSelector": {"matchLabels": app_labels()},
+        "policyTypes": ["Ingress"],
+        "ingress": [
+            {
+                # One entry with two selectors, so a pod has to match both. Two entries
+                # would let in every pod of the monitoring namespace.
+                "from": [
+                    {
+                        "namespaceSelector": {
+                            "matchLabels": {"kubernetes.io/metadata.name": "monitoring"}
+                        },
+                        "podSelector": {"matchLabels": {"app.kubernetes.io/name": "prometheus"}},
+                    }
+                ],
+                "ports": [{"protocol": "TCP", "port": "http"}],
+            }
+        ],
+    }
+    # A policy with an unknown port name is valid, but would block Prometheus.
+    assert "http" in [port["name"] for port in container(render())["ports"]]
+
+
+def test_the_app_may_only_connect_to_cluster_dns():
+    policies = network_policies()
+    (name,) = [name for name, policy in policies.items() if "egress" in policy]
+
+    assert policies[name] == {
+        "podSelector": {"matchLabels": app_labels()},
+        "policyTypes": ["Egress"],
+        "egress": [
+            {
+                "to": [
+                    {
+                        "namespaceSelector": {
+                            "matchLabels": {"kubernetes.io/metadata.name": "kube-system"}
+                        },
+                        "podSelector": {"matchLabels": {"k8s-app": "kube-dns"}},
+                    }
+                ],
+                "ports": [{"protocol": "UDP", "port": 53}, {"protocol": "TCP", "port": 53}],
+            }
+        ],
+    }

@@ -18,7 +18,9 @@ section "Argo CD controller logs" \
   kubectl logs statefulset/argocd-application-controller --namespace argocd --tail 200
 section "Argo CD repo server logs" kubectl logs deployment/argocd-repo-server --namespace argocd --tail 100
 section "Pods" kubectl get pods --all-namespaces --output wide
-section "Sample app" kubectl describe deployments,replicasets,pods,hpa --namespace sample-app
+section "Sample app" kubectl describe deployments,replicasets,pods,hpa,networkpolicies --namespace sample-app
+section "Sample app namespace" kubectl describe namespace sample-app
+section "Network policy logs" kubectl logs --selector app=kindnet --namespace kube-system --prefix --tail 50
 section "Monitoring stack" kubectl describe pods,prometheuses,alertmanagers --namespace monitoring
 section "Prometheus Operator logs" \
   kubectl logs deployment/kube-prometheus-stack-operator --namespace monitoring --tail 100

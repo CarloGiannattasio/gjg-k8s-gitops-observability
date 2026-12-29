@@ -349,11 +349,14 @@ jobs:
           for monitoring in true false; do
             for demo in true false; do
               for autoscaling in true false; do
-                helm template sample-app charts/sample-app \
-                  --set "monitoring.enabled=$monitoring" \
-                  --set "demoEndpoints.enabled=$demo" \
-                  --set "autoscaling.enabled=$autoscaling" \
-                  > "rendered/monitoring-$monitoring.demo-$demo.autoscaling-$autoscaling.yaml"
+                for policy in true false; do
+                  helm template sample-app charts/sample-app \
+                    --set "monitoring.enabled=$monitoring" \
+                    --set "demoEndpoints.enabled=$demo" \
+                    --set "autoscaling.enabled=$autoscaling" \
+                    --set "networkPolicy.enabled=$policy" \
+                    > "rendered/monitoring-$monitoring.demo-$demo.autoscaling-$autoscaling.policy-$policy.yaml"
+                done
               done
             done
           done
@@ -486,6 +489,10 @@ jobs:
           helm install sample-app charts/sample-app --namespace restricted --set image.tag=ci
           kubectl rollout status deployment/sample-app --namespace restricted --timeout=3m
 
+      # Uses both releases installed above.
+      - name: Check that the network policies are what blocks a connection
+        run: scripts/check-chart-network.sh
+
       - name: Show cluster state for debugging
         if: failure()
         run: |
@@ -494,7 +501,7 @@ jobs:
           helm list --all-namespaces
           kubectl get all --all-namespaces --output wide
           kubectl describe pods --namespace default
-          kubectl describe replicasets,pods --namespace restricted
+          kubectl describe replicasets,pods,networkpolicies --namespace restricted
           kubectl logs --selector app.kubernetes.io/name=sample-app --tail 50
           kubectl logs client
           kubectl get events --all-namespaces --sort-by=.lastTimestamp
@@ -630,6 +637,9 @@ jobs:
           images="$(kubectl get pods --namespace sample-app --output jsonpath='{.items[*].spec.containers[*].image}')"
           echo "$images"
           test "$(tr ' ' '\n' <<<"$images" | sort --unique)" = "$IMAGE:ci"
+
+      - name: Check that the app's namespace rejects insecure pods and unapproved connections
+        run: scripts/check-lockdown.sh
 
       - name: Check that the Argo CD UI opens
         run: scripts/check-argocd-ui.sh

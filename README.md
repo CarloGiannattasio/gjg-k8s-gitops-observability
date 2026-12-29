@@ -79,7 +79,7 @@ CI does the same for every pull request.
 
 ## How it is deployed
 
-`make up` applies one Argo CD Application, called `root`. It renders the small Helm chart in [`apps/`](apps/), and each file in [`apps/templates/`](apps/templates/) is another Application.
+`make up` applies one Argo CD Application, called `root`. It renders the small Helm chart in [`apps/`](apps/), and each file in [`apps/templates/`](apps/templates/) is another Application. The sample app's file also defines its namespace.
 
 | Application | Wave | Purpose |
 | --- | --- | --- |
@@ -192,6 +192,41 @@ Prometheus doesn't scrape etcd, the scheduler, the controller manager or kube-pr
 
 On a cluster you run yourself, you could make these components listen on the node's address and turn the targets back on. Managed services usually don't give you access to them.
 
+## What is locked down
+
+Two things protect the `sample-app` namespace:
+
+- **Network:** every connection to or from its pods is blocked, except the ones below. The policies are in [the app's chart](charts/sample-app/templates/networkpolicy.yaml).
+- **Pods:** the namespace has the [restricted](https://kubernetes.io/docs/concepts/security/pod-security-standards/#restricted) Pod Security level. A pod that could run as root, or that keeps privileges it doesn't need, is rejected. The level is set [in Git](apps/templates/sample-app.yaml), and Argo CD puts it back if someone removes it.
+
+| From | To | Port |
+| --- | --- | --- |
+| Prometheus, in `monitoring` | The app | 8000 |
+| The app | Cluster DNS, in `kube-system` | 53, UDP and TCP |
+
+The app doesn't look up any names yet. DNS is allowed because its first dependency would need it.
+
+Policies don't apply to the health checks, to requests inside a pod, or to `kubectl port-forward`. Anyone who may use `kubectl port-forward` in the namespace can therefore still reach the app.
+
+To see both, with `kubectl` pointing at the cluster:
+
+```sh
+kubectl config use-context kind-gitops-platform
+
+# The policies, and the security level
+kubectl get networkpolicies --namespace sample-app
+kubectl describe namespace sample-app
+
+# Fails, and lists what is wrong with the pod
+kubectl run insecure --namespace sample-app --image=busybox
+
+# Times out, because this pod isn't Prometheus
+kubectl run client --namespace default --image=busybox --rm --stdin --restart=Never -- \
+  wget -T 3 -O - http://sample-app.sample-app.svc/healthz
+```
+
+CI checks both on the running platform. It also shows that the policies are what blocks the connection: the [same pods get through](scripts/check-chart-network.sh) when the policies are off.
+
 ## Sample app
 
 A small FastAPI service in [`app/`](app/) that reports its own metrics. It listens on port 8000.
@@ -258,6 +293,7 @@ By default, this runs the version in `Chart.yaml`, which has to be [released](#r
 | `replicaCount` | `2` | Number of pods when autoscaling is off |
 | `demoEndpoints.enabled` | `false` | Adds `/fail` and `/slow` |
 | `monitoring.enabled` | `false` | Adds a ServiceMonitor and the alerts. Needs the Prometheus Operator. |
+| `networkPolicy.enabled` | `false` | Blocks everything in the release's namespace except Prometheus and DNS, so the app's users too |
 
 [`values.yaml`](charts/sample-app/values.yaml) has the rest.
 
