@@ -269,6 +269,186 @@ jobs:
           docker inspect sample-app || true
           docker logs sample-app || true
 
+  # Checks the chart without a cluster.
+  chart:
+    name: chart
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        # Naming bash turns on pipefail, which the default shell leaves off.
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Install Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
+        with:
+          version: v4.3.3
+
+      - name: Install the pinned test tools
+        run: python -m pip install -r requirements-dev.txt
+
+      # The checksum is stored here, so a replaced download is rejected.
+      - name: Install kubeconform
+        env:
+          VERSION: v0.8.0
+          SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --remote-name \
+            "https://github.com/yannh/kubeconform/releases/download/$VERSION/kubeconform-linux-amd64.tar.gz"
+          echo "$SHA256  kubeconform-linux-amd64.tar.gz" | sha256sum --check
+          mkdir bin
+          tar --extract --gzip --file kubeconform-linux-amd64.tar.gz --directory bin kubeconform
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Lint the chart
+        run: helm lint --strict charts/sample-app
+
+      - name: Test the rendered manifests
+        run: python -m pytest -v tests
+
+      # Every combination of the switches, because each one adds or removes parts
+      # of the manifests.
+      - name: Render the chart with each switch on and off
+        run: |
+          mkdir rendered
+          for monitoring in true false; do
+            for demo in true false; do
+              for autoscaling in true false; do
+                helm template sample-app charts/sample-app \
+                  --set "monitoring.enabled=$monitoring" \
+                  --set "demoEndpoints.enabled=$demo" \
+                  --set "autoscaling.enabled=$autoscaling" \
+                  > "rendered/monitoring-$monitoring.demo-$demo.autoscaling-$autoscaling.yaml"
+              done
+            done
+          done
+
+      # Both schema sources are pinned by commit. A kind without a schema is an
+      # error, so nothing goes unchecked. -strict also rejects unknown fields.
+      - name: Validate the manifests against Kubernetes and CRD schemas
+        env:
+          # The version the cluster runs. See cluster/kind.yaml.
+          KUBERNETES_VERSION: 1.37.0
+          KUBERNETES_SCHEMAS: https://raw.githubusercontent.com/yannh/kubernetes-json-schema/d1c4696e4196b30341bd6831f1eaead0585ce936
+          CRD_SCHEMAS: https://raw.githubusercontent.com/datreeio/CRDs-catalog/b2fda0af6c83ddb67f0f3190d0170c5daac622e6
+        run: |
+          kubeconform -strict -verbose -summary -kubernetes-version "$KUBERNETES_VERSION" \
+            -schema-location "$KUBERNETES_SCHEMAS/v$KUBERNETES_VERSION-standalone-strict/{{.ResourceKind}}{{.KindSuffix}}.json" \
+            -schema-location "$CRD_SCHEMAS/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
+            rendered
+
+  # Installs the chart on a real cluster, with the image built from this commit.
+  chart-smoke:
+    name: chart smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        # Naming bash turns on pipefail, which the default shell leaves off.
+        shell: bash
+    env:
+      # The chart's own repository, with a tag that is never published. If the
+      # image weren't loaded into the cluster, the pods would fail to start.
+      IMAGE: ghcr.io/carlogiannattasio/sample-app:ci
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install kind and kubectl
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376  # v1.15.2
+        with:
+          version: v0.33.0
+          kubectl_version: v1.37.4
+          install_only: true
+
+      - name: Install Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
+        with:
+          version: v4.3.3
+
+      - name: Build the image
+        run: docker build --tag "$IMAGE" app
+
+      - name: Create the cluster
+        run: make up
+
+      # The nodes can't see the runner's images, so copy this one to each node.
+      - name: Load the image into the cluster
+        run: kind load docker-image "$IMAGE" --name gitops-platform
+
+      # This cluster has no Prometheus Operator, so this also shows that the
+      # defaults don't need one.
+      - name: Install the chart with its defaults
+        run: |
+          helm install sample-app charts/sample-app --set image.tag=ci
+          kubectl rollout status deployment/sample-app --timeout=3m
+
+      # From another pod, by name, so the request uses cluster DNS and the
+      # Service. kubectl port-forward would connect straight to a pod instead.
+      - name: Get the health endpoint through the Service
+        run: |
+          kubectl run client --image="$IMAGE" --restart=Never --command -- \
+            python -c '
+          from urllib.request import urlopen
+          response = urlopen("http://sample-app/healthz", timeout=10)
+          print(response.status, response.read().decode())
+          '
+          kubectl wait pod/client --for=jsonpath='{.status.phase}'=Succeeded --timeout=1m
+          kubectl logs client | tee response.txt
+          grep --quiet --line-regexp '200 {"status":"ok"}' response.txt
+
+      # It can't read CPU use until metrics-server is installed, so this checks
+      # what it targets, not that it scales.
+      - name: Check that the autoscaler targets the Deployment
+        run: |
+          kubectl get hpa sample-app
+          target="$(kubectl get hpa sample-app \
+            --output jsonpath='{.spec.scaleTargetRef.apiVersion} {.spec.scaleTargetRef.kind} {.spec.scaleTargetRef.name}')"
+          test "$target" = "apps/v1 Deployment sample-app"
+
+      - name: Install the chart where only restricted pods are allowed
+        run: |
+          kubectl create namespace restricted
+          kubectl label namespace restricted pod-security.kubernetes.io/enforce=restricted
+
+          # First show that the namespace really rejects an ordinary pod.
+          if output="$(kubectl run ordinary --namespace restricted --image="$IMAGE" --dry-run=server 2>&1)"; then
+            echo "::error::The namespace accepted a pod without a security context"
+            exit 1
+          fi
+          echo "$output"
+          grep --quiet 'violates PodSecurity "restricted' <<<"$output"
+
+          helm install sample-app charts/sample-app --namespace restricted --set image.tag=ci
+          kubectl rollout status deployment/sample-app --namespace restricted --timeout=3m
+
+      - name: Show cluster state for debugging
+        if: failure()
+        run: |
+          # Keep going when a command fails, because the cluster may be broken.
+          set +e
+          helm list --all-namespaces
+          kubectl get all --all-namespaces --output wide
+          kubectl describe pods --namespace default
+          kubectl describe replicasets,pods --namespace restricted
+          kubectl logs --selector app.kubernetes.io/name=sample-app --tail 50
+          kubectl logs client
+          kubectl get events --all-namespaces --sort-by=.lastTimestamp
+          exit 0
+
   # The only check that main requires. Add every new job to "needs", or its
   # failure won't block a merge.
   pipeline:
@@ -278,6 +458,8 @@ jobs:
       - cluster
       - app-tests
       - app-image
+      - chart
+      - chart-smoke
     # Without always(), a failed job would cause this one to be skipped, and
     # GitHub counts a skipped required check as passing.
     if: always()

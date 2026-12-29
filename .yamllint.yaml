@@ -1,7 +1,9 @@
 extends: default
 
-# Skip virtual environments and other files that are never committed.
-ignore-from-file: .gitignore
+# Skip Helm templates, and files that are never committed.
+ignore-from-file:
+  - .gitignore
+  - .yamllintignore
 
 rules:
   # Most files here hold one document, so a leading "---" adds nothing.

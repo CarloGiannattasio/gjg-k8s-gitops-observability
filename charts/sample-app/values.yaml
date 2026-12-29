@@ -1,0 +1,34 @@
+image:
+  repository: ghcr.io/carlogiannattasio/sample-app
+  # Empty means appVersion in Chart.yaml, so the version is set in one place.
+  tag: ""
+
+# Only used when autoscaling is off.
+replicaCount: 2
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 5
+  # Percentage of the CPU request below, averaged over all pods.
+  targetCPUUtilizationPercentage: 70
+
+# Requests reserve room on a node. Limits cap what one pod can take: above the
+# CPU limit it is slowed down, and above the memory limit it is restarted.
+resources:
+  requests:
+    cpu: 100m
+    memory: 96Mi
+  limits:
+    cpu: 500m
+    memory: 192Mi
+
+# Adds /fail and /slow, which let anyone who can reach the service cause errors
+# and slow responses. Only for demos.
+demoEndpoints:
+  enabled: false
+
+# Needs the Prometheus Operator, which defines the ServiceMonitor kind.
+monitoring:
+  enabled: false
+  scrapeInterval: 15s
