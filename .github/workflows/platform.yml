@@ -35,8 +35,8 @@ jobs:
       - name: Lint YAML
         run: yamllint --strict .
 
-  # Runs the same make commands a user would. The checks are in order: each one
-  # relies on the cluster state the previous one left behind.
+  # Checks the cluster by itself, without Argo CD, so it also works for forks. The
+  # checks are in order: each one relies on the state the previous one left.
   cluster:
     name: cluster (${{ matrix.arch }})
     strategy:
@@ -61,7 +61,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # Only the tools. Creating the cluster is the job of "make up".
+      # Only the tools. Creating the cluster is the job of "make cluster".
       - name: Install kind and kubectl
         uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376  # v1.15.2
         with:
@@ -69,19 +69,25 @@ jobs:
           kubectl_version: v1.37.4
           install_only: true
 
+      - name: Install Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
+        with:
+          version: v4.3.3
+
       # Runners may come with other versions, so show which ones are in use.
       - name: Show tool versions
         run: |
           kind version
           kubectl version --client
+          helm version
           docker version
 
       - name: Check that make up stops early when a tool is missing
         run: |
-          for missing in docker kind kubectl; do
+          for missing in docker git helm kind kubectl; do
             # Runners have every tool, so hide one behind a PATH without it.
             path="$(mktemp -d)"
-            for tool in bash dirname env make docker kind kubectl; do
+            for tool in bash dirname env make docker git helm kind kubectl; do
               if [ "$tool" != "$missing" ]; then
                 ln -s "$(command -v "$tool")" "$path/$tool"
               fi
@@ -112,7 +118,7 @@ jobs:
           test -z "$(docker ps --all --quiet)"
 
       - name: Create the cluster
-        run: make up
+        run: make cluster
 
       - name: Check for one control-plane node and two workers, all Ready
         run: |
@@ -123,10 +129,10 @@ jobs:
 
       # Kubernetes gives every node a new UID when it joins, so the UIDs change
       # if the cluster is recreated, even though the names stay the same.
-      - name: Check that a second make up keeps the same cluster
+      - name: Check that a second make cluster keeps the same cluster
         run: |
           kubectl get nodes --output custom-columns=NAME:.metadata.name,UID:.metadata.uid | tee before.txt
-          make up
+          make cluster
           kubectl get nodes --output custom-columns=NAME:.metadata.name,UID:.metadata.uid > after.txt
           diff before.txt after.txt
 
@@ -311,8 +317,8 @@ jobs:
           tar --extract --gzip --file kubeconform-linux-amd64.tar.gz --directory bin kubeconform
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
-      - name: Lint the chart
-        run: helm lint --strict charts/sample-app
+      - name: Lint the charts
+        run: helm lint --strict charts/sample-app apps
 
       - name: Test the rendered manifests
         run: python -m pytest -v tests
@@ -333,6 +339,13 @@ jobs:
               done
             done
           done
+
+      - name: Render the Applications
+        run: |
+          helm template root apps \
+            --set repoURL=https://github.com/example/example.git \
+            --set revision=main \
+            > rendered/applications.yaml
 
       # Both schema sources are pinned by commit. A kind without a schema is an
       # error, so nothing goes unchecked. -strict also rejects unknown fields.
@@ -383,7 +396,7 @@ jobs:
         run: docker build --tag "$IMAGE" app
 
       - name: Create the cluster
-        run: make up
+        run: make cluster
 
       # The nodes can't see the runner's images, so copy this one to each node.
       - name: Load the image into the cluster
@@ -449,6 +462,117 @@ jobs:
           kubectl get events --all-namespaces --sort-by=.lastTimestamp
           exit 0
 
+  # Builds the whole platform with the make commands a user would run, then checks
+  # it. Argo CD deploys from a branch in this repository, so this can't run for
+  # forks. To check something new, add a script and a step for it.
+  platform:
+    name: platform
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        # Naming bash turns on pipefail, which the default shell leaves off.
+        shell: bash
+    env:
+      IMAGE: ghcr.io/carlogiannattasio/sample-app
+    steps:
+      # For pull requests, GitHub checks out a merge with the target branch by
+      # default. Argo CD reads the branch itself, so test that commit instead.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Install kind and kubectl
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376  # v1.15.2
+        with:
+          version: v0.33.0
+          kubectl_version: v1.37.4
+          install_only: true
+
+      - name: Install Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
+        with:
+          version: v4.3.3
+
+      - name: Check that make up stops early without a branch it can deploy
+        run: |
+          expect_error() {
+            if output="$(make up 2>&1)"; then
+              echo "::error::make up succeeded, but should have failed: $1"
+              exit 1
+            fi
+            echo "$output"
+            grep --quiet "$1" <<<"$output" || {
+              echo "::error::The error doesn't mention: $1"
+              exit 1
+            }
+          }
+
+          git switch --detach
+          expect_error "Can't tell which branch to deploy"
+          git switch --create never-pushed
+          expect_error "Branch never-pushed isn't on"
+
+          # Cluster nodes are containers, and the runner starts with none.
+          docker ps --all
+          test -z "$(docker ps --all --quiet)"
+
+      # The image for this commit isn't published. The nodes can't see the
+      # runner's images either, so create the cluster first and copy it to them.
+      - name: Build the image and load it into the cluster
+        run: |
+          docker build --tag "$IMAGE:ci" app
+          make cluster
+          kind load docker-image "$IMAGE:ci" --name gitops-platform
+
+      # The checkout above isn't on a branch, so name it. Later steps use the same
+      # settings. The name goes through a variable because the pull request's
+      # author chooses it, and it must never run as part of a script.
+      - name: Choose what to deploy
+        env:
+          HEAD_BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          echo "BRANCH=$HEAD_BRANCH" >> "$GITHUB_ENV"
+          echo "IMAGE_TAG=ci" >> "$GITHUB_ENV"
+
+      - name: Start the platform
+        run: make up
+
+      - name: Check that every Application is Synced and Healthy
+        run: scripts/check-applications.sh
+
+      - name: Check that sync waves wait for each other
+        run: scripts/check-waves.sh
+
+      - name: Check that the pods run the image built from this commit
+        run: |
+          images="$(kubectl get pods --namespace sample-app --output jsonpath='{.items[*].spec.containers[*].image}')"
+          echo "$images"
+          test "$(tr ' ' '\n' <<<"$images" | sort --unique)" = "$IMAGE:ci"
+
+      - name: Check that the Argo CD UI opens
+        run: scripts/check-argocd-ui.sh
+
+      - name: Check that a deleted Deployment is restored
+        run: scripts/check-self-heal.sh
+
+      - name: Check that autoscaling works alongside Argo CD
+        run: scripts/check-autoscaling.sh
+
+      # Keep this after the other checks, because it adds a local commit.
+      - name: Check that make up can run again, and warns about unpushed commits
+        run: |
+          git -c user.name=ci -c user.email=ci@example.com commit --allow-empty --message "Not pushed"
+          scripts/check-rerun.sh 2>&1 | tee output.txt
+          grep --quiet "^Warning: Your local commit" output.txt
+
+      - name: Show the platform's state for debugging
+        if: failure()
+        run: scripts/show-debug-info.sh
+
   # The only check that main requires. Add every new job to "needs", or its
   # failure won't block a merge.
   pipeline:
@@ -460,6 +584,7 @@ jobs:
       - app-image
       - chart
       - chart-smoke
+      - platform
     # Without always(), a failed job would cause this one to be skipped, and
     # GitHub counts a skipped required check as passing.
     if: always()

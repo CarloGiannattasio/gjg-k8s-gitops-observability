@@ -7,29 +7,95 @@ cd "$(dirname "$0")/.."
 
 : "${CLUSTER_NAME:?is not set. Run this script with: make up}"
 
-# Keeps an existing cluster, so "make up" is safe to run again.
-create_cluster() {
-  # Listed on its own line so that an error from kind stops the script. Inside
-  # the "if", it would look the same as "no cluster yet".
-  local clusters
-  clusters="$(kind get clusters)"
+ARGOCD_CHART_VERSION=10.20.14
 
-  if grep --quiet --line-regexp "$CLUSTER_NAME" <<<"$clusters"; then
-    echo "Cluster $CLUSTER_NAME already exists, so it is kept. To start over, run make down first."
-    # Restores access if the kubectl settings were lost or changed.
-    kind export kubeconfig --name "$CLUSTER_NAME"
-  else
-    kind create cluster --name "$CLUSTER_NAME" --config cluster/kind.yaml
+# Argo CD reads this repository from GitHub, not from this directory.
+REPO_URL=https://github.com/CarloGiannattasio/gjg-k8s-gitops-observability.git
+
+# Optional settings, described in README.md.
+BRANCH="${BRANCH:-}"
+IMAGE_TAG="${IMAGE_TAG:-}"
+
+# Runs before anything is created. Otherwise a missing branch would only show up
+# later, as a sync error inside Argo CD.
+check_branch() {
+  if [ -z "$BRANCH" ] && ! BRANCH="$(git symbolic-ref --short HEAD)"; then
+    echo "Can't tell which branch to deploy. Name one: make up BRANCH=main" >&2
+    exit 1
+  fi
+
+  local remote_ref status=0
+  remote_ref="$(git ls-remote --exit-code "$REPO_URL" "refs/heads/$BRANCH")" || status=$?
+  # Git uses exit code 2 for "no such branch", and others for real errors.
+  if [ "$status" -eq 2 ]; then
+    echo "Branch $BRANCH isn't on $REPO_URL, and Argo CD can only deploy from there." >&2
+    echo "Push it, then try again." >&2
+    exit 1
+  elif [ "$status" -ne 0 ]; then
+    echo "Can't read $REPO_URL. The error from git is above." >&2
+    exit 1
+  fi
+
+  local remote_commit local_commit
+  remote_commit="$(cut -f 1 <<<"$remote_ref")"
+  local_commit="$(git rev-parse HEAD)"
+  echo "Deploying branch $BRANCH at commit $remote_commit"
+  if [ "$local_commit" != "$remote_commit" ]; then
+    echo "Warning: Your local commit is $local_commit, which is not what will be deployed." >&2
+    echo "Push your changes if you want them included." >&2
   fi
 }
 
-# kind returns before the nodes are Ready, and later steps need somewhere to
-# run pods.
-wait_for_nodes() {
-  echo "Waiting for every node to be Ready..."
-  kubectl --context "kind-$CLUSTER_NAME" wait nodes --all --for=condition=Ready --timeout=5m
+# "upgrade --install" installs it the first time, and changes nothing after that
+# unless the version or the values have changed.
+install_argocd() {
+  helm upgrade argocd argo-cd --install --wait --timeout 10m \
+    --repo https://argoproj.github.io/argo-helm --version "$ARGOCD_CHART_VERSION" \
+    --kube-context "kind-$CLUSTER_NAME" --namespace argocd --create-namespace \
+    --values bootstrap/argocd-values.yaml
 }
 
-bootstrap/check-tools.sh docker kind kubectl
-create_cluster
-wait_for_nodes
+# The only Application applied by hand. It renders the chart in apps/, which
+# holds all the others, so adding one means adding a file there.
+apply_root_application() {
+  kubectl --context "kind-$CLUSTER_NAME" apply --filename - <<YAML
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: "$REPO_URL"
+    path: apps
+    targetRevision: "$BRANCH"
+    helm:
+      valuesObject:
+        repoURL: "$REPO_URL"
+        revision: "$BRANCH"
+        sampleApp:
+          imageTag: "$IMAGE_TAG"
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    # Argo CD doesn't try the same commit again after a failed sync. Without
+    # this, one short failure in an early wave would stop the later ones.
+    retry:
+      limit: 5
+YAML
+}
+
+bootstrap/check-tools.sh docker git helm kind kubectl
+check_branch
+bootstrap/create-cluster.sh
+install_argocd
+apply_root_application
+
+echo
+echo "Argo CD is now deploying the platform, which takes a few minutes."
+echo "Follow it with make status, or open the UI with make argocd-ui."

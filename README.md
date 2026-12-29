@@ -7,20 +7,76 @@ Example Kubernetes GitOps and observability setup. Work in progress.
 `make up` checks that these are installed before it creates anything. The versions are the ones CI tests with.
 
 - [Docker](https://docs.docker.com/get-started/get-docker/), running
+- [Git](https://git-scm.com/downloads)
+- [Helm](https://helm.sh/docs/intro/install/) v4.3.3
 - [kind](https://kind.sigs.k8s.io/docs/user/quick-start/#installation) v0.33.0
 - [kubectl](https://kubernetes.io/docs/tasks/tools/) v1.37.4
 
 You also need `make` and `bash`. The versions that come with macOS are fine.
 
-## Local cluster
+## Start the platform
 
 ```sh
-make up      # create a cluster with one control-plane node and two workers
-make status  # show its nodes
-make down    # remove it
+make up      # create the cluster, install Argo CD and deploy the platform
+make status  # show the nodes, and whether each application is synced and healthy
+make down    # remove everything
 ```
 
-The cluster is defined in [`cluster/kind.yaml`](cluster/kind.yaml).
+`make up` returns once Argo CD is running. Argo CD then deploys the rest, which takes a few more minutes. It is safe to run `make up` again.
+
+The sample app's image isn't published yet, so for now its pods can't start unless you [build it yourself](#test-a-local-image).
+
+### Open Argo CD
+
+```sh
+make argocd-ui        # serves http://localhost:8080 until you press Ctrl+C
+make argocd-password  # prints the password for the user "admin"
+```
+
+Argo CD generates the password when it is installed. It isn't stored in Git.
+
+### Settings
+
+Both are optional. Pass them every time you run `make up`, because leaving one out goes back to its default.
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `BRANCH` | The branch you have checked out | Which branch to deploy. It has to be on GitHub. |
+| `IMAGE_TAG` | `appVersion` in [`Chart.yaml`](charts/sample-app/Chart.yaml) | Which version of the sample app to run |
+
+```sh
+make up BRANCH=main
+```
+
+Argo CD reads this repository from GitHub, not from your computer. `make up` stops if the branch isn't there, and warns you if your latest commit differs from the one on GitHub.
+
+### Test a local image
+
+The cluster can't see the images on your computer, so copy yours to it before Argo CD deploys the app:
+
+```sh
+docker build --tag ghcr.io/carlogiannattasio/sample-app:dev app
+make cluster  # only the cluster, without Argo CD
+kind load docker-image ghcr.io/carlogiannattasio/sample-app:dev --name gitops-platform
+make up IMAGE_TAG=dev
+```
+
+CI does the same for every pull request.
+
+## How it is deployed
+
+`make up` applies one Argo CD Application, called `root`. It renders the small Helm chart in [`apps/`](apps/), and each file in [`apps/templates/`](apps/templates/) is another Application.
+
+| Application | Wave | Purpose |
+| --- | --- | --- |
+| `metrics-server` | 0 | Reports CPU and memory use, which the autoscaler needs |
+| `sample-app` | 2 | The app in this repository, in the `sample-app` namespace |
+
+Lower waves go first, and each one has to be healthy before the next starts. Argo CD applies new commits by itself, removes what is no longer in Git, and undoes changes made directly to the cluster.
+
+To add an Application, add a file to `apps/templates/`. The tests in [`tests/test_apps_chart.py`](tests/test_apps_chart.py) check the settings that every Application needs.
+
+The cluster itself is defined in [`cluster/kind.yaml`](cluster/kind.yaml).
 
 ## Sample app
 

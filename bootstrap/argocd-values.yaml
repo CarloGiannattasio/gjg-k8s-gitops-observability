@@ -1,0 +1,33 @@
+# Settings for the Argo CD chart. bootstrap/up.sh installs it and pins its version.
+
+configs:
+  cm:
+    # Argo CD doesn't judge the health of an Application by default. The root would
+    # then see every child as fine, and start the next wave without waiting. This
+    # passes on the health that the child reports about itself. Copied from
+    # https://argo-cd.readthedocs.io/en/stable/operator-manual/health/#argocd-app
+    resource.customizations.health.argoproj.io_Application: |
+      hs = {}
+      hs.status = "Progressing"
+      hs.message = ""
+      if obj.status ~= nil then
+        if obj.status.health ~= nil then
+          hs.status = obj.status.health.status
+          if obj.status.health.message ~= nil then
+            hs.message = obj.status.health.message
+          end
+        end
+      end
+      return hs
+  params:
+    # Serve the UI over plain HTTP. It is only reachable by port-forward, and
+    # this avoids a browser warning about a self-signed certificate.
+    server.insecure: true
+
+# Parts this platform doesn't use, turned off to save memory.
+dex:
+  enabled: false  # single sign-on
+notifications:
+  enabled: false
+applicationSet:
+  replicas: 0  # generates Applications from templates

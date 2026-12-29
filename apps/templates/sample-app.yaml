@@ -1,0 +1,30 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: sample-app
+  namespace: argocd
+  annotations:
+    # After everything it relies on.
+    argocd.argoproj.io/sync-wave: "2"
+  finalizers:
+    # Explained in metrics-server.yaml.
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: {{ .Values.repoURL | quote }}
+    path: charts/sample-app
+    targetRevision: {{ .Values.revision | quote }}
+    helm:
+      valuesObject:
+        image:
+          tag: {{ .Values.sampleApp.imageTag | quote }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: sample-app
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
