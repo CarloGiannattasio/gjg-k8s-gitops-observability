@@ -1,0 +1,9 @@
+apiVersion: v2
+name: sample-app
+description: A small service that reports its own request metrics
+type: application
+# The version of the chart itself.
+version: 0.1.0
+# The version of the app, and the only place it is set. The chart uses it as the
+# default image tag, so change it here to release a new image.
+appVersion: "0.1.0"
