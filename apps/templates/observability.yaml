@@ -1,4 +1,5 @@
-# What this repository adds to the monitoring stack, such as dashboards.
+# What this repository adds to the monitoring stack: dashboards, and a receiver that
+# logs alerts.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:

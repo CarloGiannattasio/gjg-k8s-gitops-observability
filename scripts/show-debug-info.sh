@@ -24,6 +24,9 @@ section "Prometheus Operator logs" \
   kubectl logs deployment/kube-prometheus-stack-operator --namespace monitoring --tail 100
 section "Prometheus logs" \
   kubectl logs prometheus-kube-prometheus-stack-prometheus-0 --namespace monitoring --tail 100
+section "Alertmanager logs" \
+  kubectl logs alertmanager-kube-prometheus-stack-alertmanager-0 --namespace monitoring --tail 100
+section "Alert receiver logs" kubectl logs deployment/alert-receiver --namespace monitoring --tail 100
 section "Grafana logs" \
   kubectl logs deployment/kube-prometheus-stack-grafana --namespace monitoring --all-containers --tail 100
 section "Events" kubectl get events --all-namespaces --sort-by=.lastTimestamp
