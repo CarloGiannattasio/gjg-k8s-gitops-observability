@@ -35,6 +35,19 @@ make argocd-password  # prints the password for the user "admin"
 
 Argo CD generates the password when it is installed. It isn't stored in Git.
 
+### Open Grafana, Prometheus and Alertmanager
+
+Each command runs until you press Ctrl+C.
+
+```sh
+make grafana-ui        # http://localhost:3000
+make grafana-password  # prints the password for the user "admin"
+make prometheus-ui     # http://localhost:9090
+make alertmanager-ui   # http://localhost:9093
+```
+
+The app's dashboard is at <http://localhost:3000/d/sample-app>. The first `make up` generates Grafana's password, and later runs keep it. It isn't stored in Git.
+
 ### Settings
 
 Both are optional. Pass them every time you run `make up`, because leaving one out goes back to its default.
@@ -70,6 +83,8 @@ CI does the same for every pull request.
 | Application | Wave | Purpose |
 | --- | --- | --- |
 | `metrics-server` | 0 | Reports CPU and memory use, which the autoscaler needs |
+| `kube-prometheus-stack` | 0 | Prometheus, Alertmanager and Grafana, in the `monitoring` namespace |
+| `observability` | 1 | The Grafana dashboard for the sample app |
 | `sample-app` | 2 | The app in this repository, in the `sample-app` namespace |
 
 Lower waves go first, and each one has to be healthy before the next starts. Argo CD applies new commits by itself, removes what is no longer in Git, and undoes changes made directly to the cluster.
@@ -77,6 +92,28 @@ Lower waves go first, and each one has to be healthy before the next starts. Arg
 To add an Application, add a file to `apps/templates/`. The tests in [`tests/test_apps_chart.py`](tests/test_apps_chart.py) check the settings that every Application needs.
 
 The cluster itself is defined in [`cluster/kind.yaml`](cluster/kind.yaml).
+
+## Monitoring
+
+Prometheus finds what to scrape through ServiceMonitors, and uses those from every namespace. The sample app's chart brings its own, so nothing in the monitoring stack mentions the app.
+
+- **Settings:** [`apps/values/kube-prometheus-stack.yaml`](apps/values/kube-prometheus-stack.yaml)
+- **Dashboards:** each JSON file in [`charts/observability/dashboards`](charts/observability/dashboards) becomes a Grafana dashboard. Grafana doesn't save changes made in the browser, so edit the file instead.
+- **Storage:** metrics are kept for 24 hours or up to 1 GB, and are lost when the Prometheus pod is replaced.
+
+The sample app's dashboard shows three things for each route:
+
+| Panel | Meaning |
+| --- | --- |
+| Request rate | Requests per second |
+| Error rate | Share of requests that ended in a 5xx. It reads 0 when there is traffic without errors, and is empty when there is no traffic. |
+| p95 latency | 95% of requests were at least this fast |
+
+### Control-plane targets that are turned off
+
+Prometheus doesn't scrape etcd, the scheduler, the controller manager or kube-proxy. kind runs them with their metrics on `127.0.0.1` inside the node, where a pod can't reach them. If they were left on, they would always be reported as down, and those false alarms could hide a real one. The API server, the kubelets and CoreDNS are still scraped.
+
+On a cluster you run yourself, you could make these components listen on the node's address and turn the targets back on. Managed services usually don't give you access to them.
 
 ## Sample app
 
