@@ -625,9 +625,9 @@ jobs:
           make cluster
           kind load docker-image "$IMAGE:ci" --name gitops-platform
 
-      # The checkout above isn't on a branch, so name it. Later steps use the same
-      # settings. The name goes through a variable because the pull request's
-      # author chooses it, and it must never run as part of a script.
+      # An earlier step left the checkout on the branch never-pushed, so name the one to
+      # deploy. Later steps use the same settings. The name goes through a variable because
+      # the pull request's author chooses it, and it must never run as part of a script.
       - name: Choose what to deploy
         env:
           HEAD_BRANCH: ${{ github.head_ref || github.ref_name }}

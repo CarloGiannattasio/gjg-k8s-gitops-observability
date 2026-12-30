@@ -1,6 +1,6 @@
 # Has to work with GNU Make 3.81, the version that comes with macOS.
 
-# Exported so that the scripts in bootstrap/ use the same name.
+# Exported so that the scripts in bootstrap/ and scripts/ use the same name.
 export CLUSTER_NAME := gitops-platform
 
 # Name the context, so this never acts on another cluster that kubectl happens

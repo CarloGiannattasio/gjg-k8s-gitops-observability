@@ -1,7 +1,8 @@
 # Shared by the check scripts. Load it with: source scripts/lib.sh
 #
-# The scripts check the running platform the way an operator would. They expect
-# "make up" to have run, and some of them delete things or add load on purpose.
+# Most of the scripts check the running platform the way an operator would, after
+# "make up". Some of them delete things or add load on purpose. A script that needs
+# something else says so at its top.
 set -euo pipefail
 
 # Always this cluster, whichever one kubectl happens to be pointing at.
@@ -175,7 +176,10 @@ print(attempt(sys.argv[1]))
 ' "$3"
 }
 
-gets() {
+# Usage: connection_gives RESULT NAMESPACE POD HOST[:PORT]/PATH
+# Succeeds if "connect" prints RESULT, which is an HTTP status or "timed out". Otherwise,
+# it shows what came back instead.
+connection_gives() {
   local result
   result="$(connect "$2" "$3" "$4")" || return 1
   [ "$result" = "$1" ] || { echo "Now: $result"; return 1; }
@@ -184,5 +188,5 @@ gets() {
 # Usage: expect RESULT NAMESPACE POD HOST[:PORT]/PATH
 # Tries for a minute, because a changed policy takes a moment to reach every node.
 expect() {
-  wait_for 60 "$2/$3 to $4: $1" gets "$@"
+  wait_for 60 "$2/$3 to $4: $1" connection_gives "$@"
 }
