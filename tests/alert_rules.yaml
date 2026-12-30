@@ -37,7 +37,7 @@ tests:
               description: >-
                 More than 5% of requests have ended in a 5xx for at least 1m.
                 Find the failing route on the sample-app dashboard in Grafana, then look for the cause with
-                "kubectl logs --namespace sample-app --selector app.kubernetes.io/instance=sample-app --prefix".
+                "kubectl logs --namespace sample-app --selector app.kubernetes.io/instance=sample-app --prefix --tail=20".
                 If it started with a deployment, revert that commit in Git.
 
   - name: 4% errors are below the threshold

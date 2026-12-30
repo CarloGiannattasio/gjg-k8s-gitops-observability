@@ -514,7 +514,7 @@ jobs:
     name: platform
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-    # Takes 17 to 22 minutes. About 7 of those are the alert demos, which can't be much
+    # Takes 18 to 23 minutes. About 8 of those are the alert demos, which can't be much
     # faster: a problem has to last a minute before its alert fires. Checking them in a
     # job of their own would mean building the whole platform twice.
     timeout-minutes: 35

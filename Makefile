@@ -23,6 +23,7 @@ up:
 
 # Only the first step of "make up": a cluster with nothing on it.
 cluster:
+	@bootstrap/check-tools.sh docker kind kubectl
 	@bootstrap/create-cluster.sh
 
 status:

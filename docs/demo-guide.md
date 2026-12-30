@@ -117,15 +117,15 @@ It starts with `Waiting for alerts on port 8080`. Now send requests that fail, i
 make demo-errors
 ```
 
-The command takes two and a half minutes. If you press Ctrl+C, the requests carry on inside the pods until that time is up. In the first minute after the platform has started, or after the app got new pods, the alert takes longer, because Prometheus has to find the pods first.
+The command takes three minutes. If you press Ctrl+C, the requests carry on inside the pods until that time is up. In the first minute after the platform has started, or after the app got new pods, the alert takes up to a minute longer, because Prometheus has to find the pods first.
 
 | After about | What happens |
 | --- | --- |
 | 35 seconds | The alert is pending: the error rate is above 5%, but not yet for a whole minute |
 | 1 minute 35 seconds | The alert fires in Prometheus |
 | 1 minute 45 seconds | The notification arrives |
-| 2 minutes 30 seconds | The requests stop |
-| 3 minutes 45 seconds | A second notification says that it is resolved |
+| 3 minutes | The requests stop |
+| 4 minutes 15 seconds | A second notification says that it is resolved |
 
 **In Grafana:** `/fail` appears in the graphs, with an error rate of 100%.
 
@@ -158,7 +158,7 @@ While the demo runs, it shows lines like this one:
 make demo-latency
 ```
 
-This also takes two and a half minutes, and the times are the same as in part 3. Each request to `/slow` takes 0.8 seconds, and the alert fires above 0.5.
+This also takes three minutes, and the times are the same as in part 3. Each request to `/slow` takes 0.8 seconds, and the alert fires above 0.5.
 
 **In Grafana:** the p95 latency of `/slow` is just under 1 second, and its error rate is 0%.
 

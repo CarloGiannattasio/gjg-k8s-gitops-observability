@@ -30,6 +30,5 @@ wait_for_nodes() {
   kubectl --context "kind-$CLUSTER_NAME" wait nodes --all --for=condition=Ready --timeout=5m
 }
 
-bootstrap/check-tools.sh docker kind kubectl
 create_cluster
 wait_for_nodes

@@ -33,8 +33,9 @@ from urllib.request import urlopen
 
 url = "http://localhost:8000" + sys.argv[1]
 # Up to 45 seconds until Prometheus has seen the problem, 60 until the alert fires,
-# and 10 until Alertmanager sends it. The rest is margin.
-end = time.monotonic() + 150
+# and 10 until Alertmanager sends it. Right after the platform has started, it took 150
+# seconds, because Prometheus has to find the pods first. The rest is margin.
+end = time.monotonic() + 180
 
 
 def request():
@@ -63,8 +64,8 @@ if [ -z "$pods" ]; then
   exit 1
 fi
 
-echo "Sending requests to $path in every pod for two and a half minutes."
-echo "The alert should fire within two minutes. To see it arrive, run this in another terminal: make alert-logs"
+echo "Sending requests to $path in every pod for three minutes."
+echo "The alert should fire within two minutes, or three if the platform has just started. To see it arrive, run this in another terminal: make alert-logs"
 
 # Every pod at once, because the alerts look at the app as a whole.
 jobs=""

@@ -37,7 +37,7 @@ spec:
             description: >-
               More than 5% of requests have ended in a 5xx for at least {{ $alerts.errorRateFor }}.
               Find the failing route on the sample-app dashboard in Grafana, then look for the cause with
-              "kubectl logs --namespace {{ .Release.Namespace }} --selector app.kubernetes.io/instance={{ .Release.Name }} --prefix".
+              "kubectl logs --namespace {{ .Release.Namespace }} --selector app.kubernetes.io/instance={{ .Release.Name }} --prefix --tail=20".
               If it started with a deployment, revert that commit in Git.
         - alert: SampleAppHighLatency
           expr: |

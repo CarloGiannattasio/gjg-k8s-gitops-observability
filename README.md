@@ -23,7 +23,7 @@ This is a learning project, not a production setup. The [known limits](#known-li
 
 ## Quickstart
 
-You need these tools. `make up` checks for them before it creates anything. The versions are the ones CI tests with.
+You need these tools. `make up` checks for them before it creates anything, and warns if a version could be a problem. The versions here are the ones CI tests with.
 
 - [Docker](https://docs.docker.com/get-started/get-docker/), running
 - [Git](https://git-scm.com/downloads)
