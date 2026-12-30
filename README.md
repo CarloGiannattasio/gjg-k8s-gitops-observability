@@ -48,6 +48,9 @@ make alertmanager-ui   # http://localhost:9093
 
 The app's dashboard is at <http://localhost:3000/d/sample-app>. The first `make up` generates Grafana's password, and later runs keep it. It isn't stored in Git.
 
+CI takes the pictures in [`docs/screenshots`](docs/screenshots) from the running platform, with [`take-screenshots.sh`](scripts/take-screenshots.sh).
+To replace them, download `screenshots` from a workflow run and commit the files unchanged.
+
 ### Settings
 
 All are optional. Pass `BRANCH` and `IMAGE_TAG` every time you run `make up`, because leaving one out goes back to its default.
