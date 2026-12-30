@@ -10,14 +10,14 @@ KUBECTL := kubectl --context kind-$(CLUSTER_NAME)
 # On the command line, the webhook would end up in the shell history and in the list of
 # running processes.
 ifeq ($(origin SLACK_WEBHOOK_URL),command line)
-$(error Set SLACK_WEBHOOK_URL in the environment instead, as described in README.md)
+$(error Set SLACK_WEBHOOK_URL in the environment instead, as described in docs/reference.md)
 endif
 
 .PHONY: up cluster status argocd-ui argocd-password grafana-ui grafana-password \
 	prometheus-ui alertmanager-ui demo-errors demo-latency demo-restarts alert-logs down
 
 # Safe to run again: it keeps a cluster that already exists. BRANCH, IMAGE_TAG and
-# SLACK_WEBHOOK_URL are optional, and described in README.md.
+# SLACK_WEBHOOK_URL are optional, and described in docs/reference.md.
 up:
 	@bootstrap/up.sh
 
@@ -67,7 +67,7 @@ alertmanager-ui:
 	@echo "Open http://localhost:9093"
 	@$(KUBECTL) port-forward service/kube-prometheus-stack-alertmanager --namespace monitoring 9093:9093
 
-# Each of these makes one alert fire. README.md says how long that takes.
+# Each of these makes one alert fire. docs/demo-guide.md says how long that takes.
 demo-errors:
 	@bootstrap/check-tools.sh kubectl
 	@scripts/demo-traffic.sh /fail

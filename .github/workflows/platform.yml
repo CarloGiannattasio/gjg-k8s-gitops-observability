@@ -686,6 +686,10 @@ jobs:
             docs/screenshots/argocd-root.png
           if-no-files-found: error
 
+      # After the screenshots, because it deletes the pods that the demos used.
+      - name: Check that the commands in the demo guide work as written
+        run: scripts/check-demo-guide.sh
+
       # Sends test alerts, so it only runs where they can't reach the real channel.
       - name: Check that the Slack webhook can be set, kept and removed
         if: github.event_name == 'pull_request'

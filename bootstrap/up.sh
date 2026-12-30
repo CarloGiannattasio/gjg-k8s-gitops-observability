@@ -12,7 +12,7 @@ ARGOCD_CHART_VERSION=10.20.14
 # Argo CD reads this repository from GitHub, not from this directory.
 REPO_URL=https://github.com/CarloGiannattasio/gjg-k8s-gitops-observability.git
 
-# Optional settings, described in README.md.
+# Optional settings, described in docs/reference.md.
 BRANCH="${BRANCH:-}"
 IMAGE_TAG="${IMAGE_TAG:-}"
 # This one is a password. Unsetting it keeps it out of the environment of every command
