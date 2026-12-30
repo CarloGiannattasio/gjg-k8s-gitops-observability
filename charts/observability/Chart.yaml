@@ -1,0 +1,6 @@
+apiVersion: v2
+name: observability
+description: What this repository adds to the monitoring stack
+type: application
+# Never published. Argo CD reads this chart from Git, so the branch is what counts.
+version: 0.1.0

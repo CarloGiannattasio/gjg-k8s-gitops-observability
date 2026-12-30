@@ -1,0 +1,71 @@
+# Settings for the Argo CD chart. bootstrap/up.sh installs it and pins its version.
+
+configs:
+  cm:
+    # Argo CD doesn't judge the health of an Application by default. The root would
+    # then see every child as fine, and start the next wave without waiting. This
+    # passes on the health that the child reports about itself. Based on
+    # https://argo-cd.readthedocs.io/en/stable/operator-manual/health/#argocd-app
+    #
+    # The part about "Synced" isn't in that example. Resources that don't exist yet
+    # don't count towards a child's health, so a child can look Healthy for a moment
+    # during its first sync. The root would take that as the end of the wave.
+    resource.customizations.health.argoproj.io_Application: |
+      hs = {}
+      hs.status = "Progressing"
+      hs.message = ""
+      if obj.status ~= nil then
+        if obj.status.health ~= nil then
+          hs.status = obj.status.health.status
+          if obj.status.health.message ~= nil then
+            hs.message = obj.status.health.message
+          end
+        end
+        if hs.status == "Healthy" and (obj.status.sync == nil or obj.status.sync.status ~= "Synced") then
+          hs.status = "Progressing"
+          hs.message = "Waiting for the sync to finish"
+        end
+      end
+      return hs
+    # The built-in check calls these Degraded while their only pod is starting. That
+    # fails the root's sync, although nothing is wrong. This one keeps waiting.
+    resource.customizations.health.monitoring.coreos.com_Prometheus: &available |
+      hs = {}
+      hs.status = "Progressing"
+      hs.message = "Waiting for the Prometheus Operator"
+      if obj.status ~= nil and obj.status.conditions ~= nil then
+        for i, condition in ipairs(obj.status.conditions) do
+          if condition.type == "Available" then
+            hs.message = condition.message or ""
+            if condition.status == "True" then
+              hs.status = "Healthy"
+            end
+          end
+        end
+      end
+      return hs
+    resource.customizations.health.monitoring.coreos.com_Alertmanager: *available
+  params:
+    # Serve the UI over plain HTTP. It is only reachable by port-forward, and
+    # this avoids a browser warning about a self-signed certificate.
+    server.insecure: true
+
+# Parts this platform doesn't use, turned off to save memory.
+dex:
+  enabled: false  # single sign-on
+notifications:
+  enabled: false
+applicationSet:
+  replicas: 0  # generates Applications from templates
+
+redis:
+  image:
+    # The official image, which the chart would otherwise pull from Amazon's public
+    # registry. That one limits anonymous downloads by IP address, and refused GitHub's
+    # shared runners with "429 Too Many Requests". Docker Hub has the same image and
+    # doesn't limit those runners. The cluster's node image comes from there too.
+    #
+    # The chart has no setting for a digest, but accepts one after the tag. It covers
+    # amd64 and arm64. When the chart version changes, use the Redis version it names.
+    repository: docker.io/library/redis
+    tag: 8.6.4-alpine@sha256:2cc044fc5a07c9b701f8f1255a309ae9ad7856e694ac03513bf3648c01e40763

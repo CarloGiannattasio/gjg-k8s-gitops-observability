@@ -1,0 +1,89 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $prometheus := .Values.networkPolicy.prometheus }}
+# Kubernetes adds up all policies that select a pod. This one selects every pod in the
+# namespace and allows nothing, so only what another policy allows gets through. A new
+# pod in this namespace starts out blocked too.
+#
+# These need nothing here, because they don't go through the pod's network, or because
+# Kubernetes always lets them in:
+# - health checks, which the kubelet sends from the pod's own node
+# - requests to localhost inside a pod, which the alert demos use
+# - kubectl exec, logs and port-forward
+# - the CPU use that the autoscaler reads, which comes from the kubelet
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-deny-all
+  labels:
+    {{- include "sample-app.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+# Lets Prometheus scrape the app. Replies to an allowed connection are always allowed, so
+# the app needs no matching egress rule. Without Prometheus, this matches nothing.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-allow-prometheus
+  labels:
+    {{- include "sample-app.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "sample-app.selectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        # One entry with two selectors: the pod has to match both. A dash in front of
+        # podSelector would make it two entries, and matching either would be enough.
+        # That would let in every pod in the monitoring namespace, and any pod in this
+        # one that has the label.
+        - namespaceSelector:
+            matchLabels:
+              # Kubernetes sets this on every namespace.
+              kubernetes.io/metadata.name: {{ $prometheus.namespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml $prometheus.podLabels | nindent 14 }}
+      ports:
+        # The container's port, by name. Policies see the pod's port, not the Service's.
+        - protocol: TCP
+          port: http
+---
+# Lets the app look up names. It doesn't connect to anything today, so it would also work
+# without this. It is here because a service's first dependency needs it, and a blocked
+# lookup is hard to recognise: it looks like a slow network. The dependency itself would
+# still need a rule of its own.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-allow-dns
+  labels:
+    {{- include "sample-app.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "sample-app.selectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        # One entry, as above.
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              # CoreDNS keeps the label of the DNS server that it replaced.
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        # For answers that are too long for UDP.
+        - protocol: TCP
+          port: 53
+{{- end }}

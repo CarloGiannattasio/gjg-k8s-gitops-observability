@@ -1,0 +1,17 @@
+extends: default
+
+# Skip Helm templates, and files that are never committed.
+ignore-from-file:
+  - .gitignore
+  - .yamllintignore
+
+rules:
+  # Most files here hold one document, so a leading "---" adds nothing.
+  document-start: disable
+  # Image digests and action SHAs don't fit in the default 80 characters.
+  line-length:
+    max: 140
+  # GitHub Actions uses "on" as a key, which YAML 1.1 reads as a boolean.
+  # Values are still checked.
+  truthy:
+    check-keys: false

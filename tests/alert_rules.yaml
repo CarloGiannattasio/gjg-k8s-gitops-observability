@@ -1,0 +1,263 @@
+# Unit tests for the sample app's alert rules, in promtool's format. Each one makes
+# up some metrics and says which alerts should be firing at a point in time.
+# test_alert_rules.py renders the rules and runs these against them.
+#
+# "0+150x20" is a counter that starts at 0 and rises by 150, 20 times. At one value
+# every 15 seconds, that is 10 requests per second for 5 minutes.
+rule_files:
+  - rules.yaml
+
+evaluation_interval: 15s
+
+tests:
+  - name: 10% errors fire the error alert, after 1 minute
+    interval: 15s
+    input_series:
+      - series: http_requests_total{namespace="sample-app", job="sample-app", pod="a", route="/items/{item_id}", status="200"}
+        values: 0+135x20
+      - series: http_requests_total{namespace="sample-app", job="sample-app", pod="b", route="/fail", status="500"}
+        values: 0+15x20
+      - series: http_request_errors_total{namespace="sample-app", job="sample-app", pod="a", route="/items/{item_id}"}
+        values: 0x20
+      - series: http_request_errors_total{namespace="sample-app", job="sample-app", pod="b", route="/fail"}
+        values: 0+15x20
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: SampleAppHighErrorRate
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: SampleAppHighErrorRate
+        exp_alerts:
+          - exp_labels:
+              app: sample-app
+              namespace: sample-app
+              severity: critical
+            exp_annotations:
+              summary: 10% of requests to sample-app are failing
+              description: >-
+                More than 5% of requests have ended in a 5xx for at least 1m.
+                Find the failing route on the sample-app dashboard in Grafana, then look for the cause with
+                "kubectl logs --namespace sample-app --selector app.kubernetes.io/instance=sample-app --prefix --tail=20".
+                If it started with a deployment, revert that commit in Git.
+
+  - name: 4% errors are below the threshold
+    interval: 15s
+    input_series:
+      - series: http_requests_total{namespace="sample-app", job="sample-app", pod="a", route="/items/{item_id}", status="200"}
+        values: 0+144x40
+      - series: http_requests_total{namespace="sample-app", job="sample-app", pod="a", route="/items/{item_id}", status="500"}
+        values: 0+6x40
+      - series: http_request_errors_total{namespace="sample-app", job="sample-app", pod="a", route="/items/{item_id}"}
+        values: 0+6x40
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: SampleAppHighErrorRate
+        exp_alerts: []
+
+  # What counts is what users see. One pod failing everything is only 4% here.
+  - name: The error rate covers every pod together
+    interval: 15s
+    input_series:
+      - series: http_requests_total{namespace="sample-app", job="sample-app", pod="a", route="/items/{item_id}", status="200"}
+        values: 0+144x40
+      - series: http_requests_total{namespace="sample-app", job="sample-app", pod="b", route="/items/{item_id}", status="500"}
+        values: 0+6x40
+      - series: http_request_errors_total{namespace="sample-app", job="sample-app", pod="b", route="/items/{item_id}"}
+        values: 0+6x40
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: SampleAppHighErrorRate
+        exp_alerts: []
+
+  - name: A burst of errors that is over within 15 seconds is too short
+    interval: 15s
+    input_series:
+      - series: http_requests_total{namespace="sample-app", job="sample-app", pod="a", route="/items/{item_id}", status="200"}
+        values: 0+150x40
+      - series: http_requests_total{namespace="sample-app", job="sample-app", pod="a", route="/fail", status="500"}
+        values: 0x7 150x32
+      - series: http_request_errors_total{namespace="sample-app", job="sample-app", pod="a", route="/fail"}
+        values: 0x7 150x32
+    alert_rule_test:
+      - {eval_time: 3m, alertname: SampleAppHighErrorRate, exp_alerts: []}
+      - {eval_time: 4m, alertname: SampleAppHighErrorRate, exp_alerts: []}
+
+  # One request every 5 seconds. All of them fail, and all of them are slow.
+  - name: Very little traffic keeps the error and latency alerts quiet
+    interval: 15s
+    input_series:
+      - series: http_requests_total{namespace="sample-app", job="sample-app", pod="a", route="/slow", status="500"}
+        values: 0+3x40
+      - series: http_request_errors_total{namespace="sample-app", job="sample-app", pod="a", route="/slow"}
+        values: 0+3x40
+      - series: http_request_duration_seconds_bucket{namespace="sample-app", job="sample-app", pod="a", route="/slow", le="0.5"}
+        values: 0x40
+      - series: http_request_duration_seconds_bucket{namespace="sample-app", job="sample-app", pod="a", route="/slow", le="2.5"}
+        values: 0+3x40
+      - series: http_request_duration_seconds_bucket{namespace="sample-app", job="sample-app", pod="a", route="/slow", le="+Inf"}
+        values: 0+3x40
+      - series: http_request_duration_seconds_count{namespace="sample-app", job="sample-app", pod="a", route="/slow"}
+        values: 0+3x40
+    alert_rule_test:
+      - {eval_time: 10m, alertname: SampleAppHighErrorRate, exp_alerts: []}
+      - {eval_time: 10m, alertname: SampleAppHighLatency, exp_alerts: []}
+
+  # The counters remember earlier failures, but nothing is happening now.
+  - name: No traffic keeps the error and latency alerts quiet
+    interval: 15s
+    input_series:
+      - series: http_requests_total{namespace="sample-app", job="sample-app", pod="a", route="/slow", status="500"}
+        values: 900x40
+      - series: http_request_errors_total{namespace="sample-app", job="sample-app", pod="a", route="/slow"}
+        values: 900x40
+      - series: http_request_duration_seconds_bucket{namespace="sample-app", job="sample-app", pod="a", route="/slow", le="0.5"}
+        values: 0x40
+      - series: http_request_duration_seconds_bucket{namespace="sample-app", job="sample-app", pod="a", route="/slow", le="2.5"}
+        values: 900x40
+      - series: http_request_duration_seconds_bucket{namespace="sample-app", job="sample-app", pod="a", route="/slow", le="+Inf"}
+        values: 900x40
+      - series: http_request_duration_seconds_count{namespace="sample-app", job="sample-app", pod="a", route="/slow"}
+        values: 900x40
+    alert_rule_test:
+      - {eval_time: 10m, alertname: SampleAppHighErrorRate, exp_alerts: []}
+      - {eval_time: 10m, alertname: SampleAppHighLatency, exp_alerts: []}
+
+  - name: No metrics at all keep every alert quiet
+    interval: 15s
+    input_series: []
+    alert_rule_test:
+      - {eval_time: 10m, alertname: SampleAppHighErrorRate, exp_alerts: []}
+      - {eval_time: 10m, alertname: SampleAppHighLatency, exp_alerts: []}
+      - {eval_time: 10m, alertname: SampleAppRestarting, exp_alerts: []}
+
+  - name: Another app's errors don't count
+    interval: 15s
+    input_series:
+      - series: http_requests_total{namespace="other", job="other", pod="a", route="/", status="500"}
+        values: 0+150x40
+      - series: http_request_errors_total{namespace="other", job="other", pod="a", route="/"}
+        values: 0+150x40
+    alert_rule_test:
+      - {eval_time: 10m, alertname: SampleAppHighErrorRate, exp_alerts: []}
+
+  # 1 in 10 requests takes between 0.5 and 1 second, so the slowest 5% do too. The p95 is
+  # halfway through those requests, so the estimate is halfway through their bucket.
+  - name: 10% slow requests fire the latency alert, after 1 minute
+    interval: 15s
+    input_series:
+      - series: http_request_duration_seconds_bucket{namespace="sample-app", job="sample-app", pod="a", route="/slow", le="0.5"}
+        values: 0+135x20
+      - series: http_request_duration_seconds_bucket{namespace="sample-app", job="sample-app", pod="a", route="/slow", le="1.0"}
+        values: 0+150x20
+      - series: http_request_duration_seconds_bucket{namespace="sample-app", job="sample-app", pod="a", route="/slow", le="2.5"}
+        values: 0+150x20
+      - series: http_request_duration_seconds_bucket{namespace="sample-app", job="sample-app", pod="a", route="/slow", le="+Inf"}
+        values: 0+150x20
+      - series: http_request_duration_seconds_count{namespace="sample-app", job="sample-app", pod="a", route="/slow"}
+        values: 0+150x20
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: SampleAppHighLatency
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: SampleAppHighLatency
+        exp_alerts:
+          - exp_labels:
+              app: sample-app
+              namespace: sample-app
+              severity: warning
+            exp_annotations:
+              summary: The p95 latency of sample-app is 750ms
+              description: >-
+                At least 5% of requests have taken longer than 500 ms for at least 1m.
+                Find the slow route on the sample-app dashboard in Grafana.
+                If every route is slow, the app may be out of CPU: see whether it has reached its maximum number of pods with
+                "kubectl get hpa --namespace sample-app".
+                If it started with a deployment, revert that commit in Git.
+
+  - name: 4% slow requests are below the threshold
+    interval: 15s
+    input_series:
+      - series: http_request_duration_seconds_bucket{namespace="sample-app", job="sample-app", pod="a", route="/slow", le="0.5"}
+        values: 0+144x40
+      - series: http_request_duration_seconds_bucket{namespace="sample-app", job="sample-app", pod="a", route="/slow", le="2.5"}
+        values: 0+150x40
+      - series: http_request_duration_seconds_bucket{namespace="sample-app", job="sample-app", pod="a", route="/slow", le="+Inf"}
+        values: 0+150x40
+      - series: http_request_duration_seconds_count{namespace="sample-app", job="sample-app", pod="a", route="/slow"}
+        values: 0+150x40
+    alert_rule_test:
+      - {eval_time: 10m, alertname: SampleAppHighLatency, exp_alerts: []}
+
+  # Restart counts come from kube-state-metrics, every 30 seconds.
+  - name: Two restarts fire the restart alert at once, until 10 minutes have passed
+    interval: 30s
+    input_series:
+      - series: kube_pod_container_status_restarts_total{namespace="sample-app", pod="sample-app-5d9c7b6f4-abcde", container="sample-app"}
+        values: 0x3 1 2x40
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: SampleAppRestarting
+        exp_alerts: []
+      - eval_time: 2m30s
+        alertname: SampleAppRestarting
+        exp_alerts:
+          - exp_labels:
+              app: sample-app
+              namespace: sample-app
+              severity: warning
+              pod: sample-app-5d9c7b6f4-abcde
+              container: sample-app
+            exp_annotations:
+              summary: Pod sample-app-5d9c7b6f4-abcde has restarted 2 times in 10m
+              description: >-
+                Its container keeps stopping. See the exit code and reason with
+                "kubectl describe pod sample-app-5d9c7b6f4-abcde --namespace sample-app",
+                and the last output before it stopped with
+                "kubectl logs sample-app-5d9c7b6f4-abcde --namespace sample-app --previous".
+                The reason OOMKilled means that it needs more memory.
+      - eval_time: 13m
+        alertname: SampleAppRestarting
+        exp_alerts: []
+
+  # Kubernetes can restart a container twice between two scrapes.
+  - name: Two restarts that show up together count as two
+    interval: 30s
+    input_series:
+      - series: kube_pod_container_status_restarts_total{namespace="sample-app", pod="sample-app-5d9c7b6f4-abcde", container="sample-app"}
+        values: 0x3 2x10
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="SampleAppRestarting", alertstate="firing"})
+        eval_time: 3m
+        exp_samples:
+          - value: 1
+
+  # The second value is missing, as after a failed scrape. increase() would estimate
+  # two restarts here.
+  - name: One restart is not enough, even in a pod that has just started
+    interval: 30s
+    input_series:
+      - series: kube_pod_container_status_restarts_total{namespace="sample-app", pod="sample-app-5d9c7b6f4-abcde", container="sample-app"}
+        values: 0 1 _ 1x20
+    alert_rule_test:
+      - {eval_time: 1m, alertname: SampleAppRestarting, exp_alerts: []}
+      - {eval_time: 5m, alertname: SampleAppRestarting, exp_alerts: []}
+
+  - name: Two restarts more than 10 minutes apart are not enough
+    interval: 30s
+    input_series:
+      - series: kube_pod_container_status_restarts_total{namespace="sample-app", pod="sample-app-5d9c7b6f4-abcde", container="sample-app"}
+        values: 0x3 1x24 2x24
+    alert_rule_test:
+      - {eval_time: 14m30s, alertname: SampleAppRestarting, exp_alerts: []}
+      - {eval_time: 20m, alertname: SampleAppRestarting, exp_alerts: []}
+
+  - name: One restart in each of two pods is not enough
+    interval: 30s
+    input_series:
+      - series: kube_pod_container_status_restarts_total{namespace="sample-app", pod="sample-app-5d9c7b6f4-abcde", container="sample-app"}
+        values: 0x3 1x20
+      - series: kube_pod_container_status_restarts_total{namespace="sample-app", pod="sample-app-5d9c7b6f4-fghij", container="sample-app"}
+        values: 0x3 1x20
+    alert_rule_test:
+      - {eval_time: 5m, alertname: SampleAppRestarting, exp_alerts: []}

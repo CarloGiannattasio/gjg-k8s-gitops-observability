@@ -1,0 +1,4 @@
+# What the tests need on top of the app itself.
+-r requirements.txt
+httpx2==2.18.4
+pytest==9.2.0

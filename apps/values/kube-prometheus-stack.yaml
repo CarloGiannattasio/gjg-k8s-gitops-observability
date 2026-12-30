@@ -1,0 +1,118 @@
+# Settings for the kube-prometheus-stack chart. Its version is pinned in
+# apps/templates/kube-prometheus-stack.yaml.
+
+# kind runs these so that their metrics only answer on localhost inside the node.
+# Prometheus can't reach that, so each one would always be reported as down. This
+# also removes the alerts about them.
+kubeControllerManager:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeProxy:
+  enabled: false
+kubeScheduler:
+  enabled: false
+
+defaultRules:
+  rules:
+    # These measure the API server against a 30-day target. Metrics are only kept
+    # for a day here, and the rules are among the most expensive ones.
+    kubeApiserverAvailability: false
+    kubeApiserverBurnrate: false
+    kubeApiserverSlos: false
+
+prometheusOperator:
+  # The webhooks would reject a broken PrometheusRule when it is applied. They need
+  # a certificate that is generated in the cluster, which Argo CD would see as a
+  # difference from Git. The operator only serves TLS for them.
+  admissionWebhooks:
+    enabled: false
+  tls:
+    enabled: false
+
+prometheus:
+  prometheusSpec:
+    # Use the monitors and rules from every chart. By default, only those with this
+    # chart's own release label count.
+    ruleSelectorNilUsesHelmValues: false
+    serviceMonitorSelectorNilUsesHelmValues: false
+    # Whichever limit is reached first. The data is lost with the pod anyway,
+    # because there is no volume for it.
+    retention: 24h
+    retentionSize: 1GB
+
+alertmanager:
+  alertmanagerSpec:
+    # Created by bootstrap/up.sh. Mounted as files in /etc/alertmanager/secrets/<name>/.
+    secrets:
+      - slack-webhook
+  config:
+    route:
+      # Everything else goes to the "null" receiver, which is the chart's default. The
+      # Alertmanager UI still shows those alerts, but nobody is notified.
+      #
+      # A list here replaces the chart's list, so its Watchdog route is repeated.
+      routes:
+        - receiver: "null"
+          matchers:
+            - alertname = "Watchdog"
+        # The sample app's chart gives its alerts this label.
+        - receiver: sample-app
+          matchers:
+            - app = "sample-app"
+          # One notification for each kind of alert.
+          group_by: [alertname]
+          # Demo values, so that notifications arrive soon. The first is how long to
+          # collect alerts before notifying, and the second is how long to wait before
+          # sending an update, such as "resolved". In production, 30s and 5m are usual.
+          group_wait: 10s
+          group_interval: 30s
+    receivers:
+      - name: "null"
+      # Both destinations get each notification. If one fails, the other isn't affected.
+      - name: sample-app
+        webhook_configs:
+          # Logs what it gets. See charts/observability.
+          - url: http://alert-receiver.monitoring.svc:8080/
+            send_resolved: true
+        slack_configs:
+          # Holds the Slack webhook, or the receiver's address if there is none. It is a
+          # file because anyone who can open the Alertmanager UI can read this
+          # configuration. The file is read for each message, so a change needs no restart.
+          - api_url_file: /etc/alertmanager/secrets/slack-webhook/url
+            send_resolved: true
+            title: '{{ .Status | toUpper }}: {{ .CommonLabels.alertname }}'
+            # By default, the title links to Alertmanager, which Slack users can't reach.
+            title_link: ""
+            # What phone and desktop notifications show.
+            fallback: '{{ .Status | toUpper }}: {{ .CommonLabels.alertname }}'
+            fields:
+              - title: Severity
+                value: '{{ .CommonLabels.severity }}'
+            # One line for each alert. Two pods can have the same alert, and one of them
+            # can be resolved before the other.
+            text: |-
+              {{ range .Alerts -}}
+              {{ .Annotations.summary }} ({{ .Status }})
+              {{ end }}
+
+grafana:
+  admin:
+    # Created by bootstrap/up.sh. If the chart generated the password, it would be a
+    # new one each time Argo CD renders the chart.
+    existingSecret: grafana-admin
+  grafana.ini:
+    plugins:
+      # Otherwise Grafana downloads extra plugins, in whatever version is current.
+      preinstall_disabled: true
+  # A pod that only "helm test" would use.
+  testFramework:
+    enabled: false
+
+# Leaves out the dashboards for operating systems that aren't used here.
+nodeExporter:
+  operatingSystems:
+    aix:
+      enabled: false
+    darwin:
+      enabled: false

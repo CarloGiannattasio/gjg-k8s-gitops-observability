@@ -1,0 +1,4 @@
+# Helm templates aren't valid YAML until they are rendered. CI checks the
+# rendered manifests instead.
+apps/templates/
+charts/*/templates/

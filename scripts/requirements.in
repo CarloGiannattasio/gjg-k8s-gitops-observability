@@ -1,0 +1,2 @@
+# The browser that takes the screenshots. Its version decides which Chromium is used.
+playwright==1.66.1

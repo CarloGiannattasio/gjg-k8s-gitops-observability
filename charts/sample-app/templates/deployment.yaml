@@ -1,0 +1,63 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    {{- include "sample-app.labels" . | nindent 4 }}
+spec:
+  {{- /* With autoscaling on, a count here would undo the autoscaler's decision
+         each time the chart is applied. */}}
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicaCount }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "sample-app.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "sample-app.labels" . | nindent 8 }}
+    spec:
+      # The app never calls the Kubernetes API, so it gets no credentials for it.
+      automountServiceAccountToken: false
+      # These settings aren't in values.yaml, so they can't be turned off by
+      # mistake. Together they satisfy the restricted Pod Security level.
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      # The app takes up to 20 seconds to finish open requests when it stops.
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: sample-app
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          env:
+            - name: DEMO_ENDPOINTS
+              value: {{ .Values.demoEndpoints.enabled | quote }}
+          ports:
+            - name: http
+              containerPort: 8000
+          # Failing this restarts the container.
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          # Failing this only stops traffic to the pod, so it can react sooner.
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 2
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}

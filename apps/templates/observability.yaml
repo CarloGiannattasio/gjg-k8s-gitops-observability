@@ -1,0 +1,27 @@
+# What this repository adds to the monitoring stack: dashboards, and a receiver that
+# logs alerts.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: observability
+  namespace: argocd
+  annotations:
+    # After the monitoring stack, and before the app that it watches.
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    # Explained in metrics-server.yaml.
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: {{ .Values.repoURL | quote }}
+    path: charts/observability
+    targetRevision: {{ .Values.revision | quote }}
+  destination:
+    server: https://kubernetes.default.svc
+    # Created by bootstrap/up.sh.
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

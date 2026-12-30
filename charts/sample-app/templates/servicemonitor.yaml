@@ -1,0 +1,18 @@
+{{- if .Values.monitoring.enabled }}
+# Tells the Prometheus Operator to scrape every pod behind the Service.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    {{- include "sample-app.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "sample-app.selectorLabels" . | nindent 6 }}
+  endpoints:
+    # The name of the Service's port, not its number.
+    - port: http
+      path: /metrics
+      interval: {{ .Values.monitoring.scrapeInterval }}
+{{- end }}
