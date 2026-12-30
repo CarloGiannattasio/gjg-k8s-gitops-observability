@@ -77,7 +77,8 @@ make_up
 echo "OK: the webhook is kept"
 
 echo "--- Removing it"
-messages="$(received)"
+messages="$(received)" ||
+  fail "The receiver's log has no Slack messages to compare with. Run scripts/check-alerts.sh first"
 make_up off
 slack_is_local || fail "The webhook is still there"
 started=$SECONDS

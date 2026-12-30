@@ -5,21 +5,27 @@ cd "$(dirname "$0")/.."
 source scripts/lib.sh
 
 snapshot() {
+  # Inside "$(...)", bash turns this off again. Without it, two failed reads would look the
+  # same, as if nothing had changed. For the same reason, no read is part of an "echo".
+  set -e
   # Kubernetes gives a new UID to anything that is deleted and created again.
   kubectl get nodes,deployments,statefulsets,applications --all-namespaces --output \
     custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid
   # The generation goes up when a spec changes, which would restart Argo CD.
   kubectl get deployments,statefulsets --namespace argocd --output \
     custom-columns=NAME:.metadata.name,GENERATION:.metadata.generation
-  echo "Admin password last set: $(kubectl get secret argocd-secret --namespace argocd \
-    --output 'go-template={{index .data "admin.passwordMtime" | base64decode}}')"
+  echo "Admin password last set:"
+  kubectl get secret argocd-secret --namespace argocd \
+    --output 'go-template={{index .data "admin.passwordMtime" | base64decode}}{{"\n"}}'
   # The version goes up with every change, so this notices a new password without
   # printing it.
-  echo "Grafana password version: $(kubectl get secret grafana-admin --namespace monitoring \
-    --output jsonpath='{.metadata.uid} {.metadata.resourceVersion}')"
+  echo "Grafana password version:"
+  kubectl get secret grafana-admin --namespace monitoring \
+    --output jsonpath='{.metadata.uid} {.metadata.resourceVersion}{"\n"}'
   # The second run has no SLACK_WEBHOOK_URL, and has to keep what is there.
-  echo "Slack webhook version: $(kubectl get secret slack-webhook --namespace monitoring \
-    --output jsonpath='{.metadata.uid} {.metadata.resourceVersion}')"
+  echo "Slack webhook version:"
+  kubectl get secret slack-webhook --namespace monitoring \
+    --output jsonpath='{.metadata.uid} {.metadata.resourceVersion}{"\n"}'
 }
 
 before="$(snapshot)"
