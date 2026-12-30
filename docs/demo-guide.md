@@ -99,7 +99,7 @@ Log in as `admin` at <http://localhost:3000/d/sample-app>. The three graphs are 
 make prometheus-ui
 ```
 
-At <http://localhost:9090/alerts>, find the three alerts that start with `SampleApp`. They are inactive. `Watchdog` is the only one that fires, and [always does](reference.md#alerts-you-can-expect). Keep both pages open for the next parts.
+At <http://localhost:9090/alerts>, find the three alerts that start with `SampleApp`. They are inactive. `Watchdog` [always fires](reference.md#alerts-you-can-expect), and in CI it is the only one at this point. Keep both pages open for the next parts.
 
 **What this demonstrates:** nobody set up this dashboard or these alerts by hand. The app's chart brings its own scrape settings and alert rules, so they arrive together with the app.
 
@@ -184,7 +184,7 @@ sample-app   Deployment/sample-app   cpu: 5%/70%   2         5         2        
 
 Here it runs 2 of at most 5 pods and uses little CPU, so that isn't the cause.
 
-**What this demonstrates:** users can have a problem without a single error. The p95 shows what the slowest 5% of requests are like, which an average would hide.
+**What this demonstrates:** users can have a problem without a single error. The p95 shows what the slowest 5% of requests are like, which an average can hide.
 
 ## 5. Restarts
 

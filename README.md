@@ -12,7 +12,7 @@ This is a learning project, not a production setup. The [known limits](#known-li
 
 ![List of five Applications in Argo CD: kube-prometheus-stack, metrics-server, observability, root and sample-app. All are Healthy and Synced.](docs/screenshots/argocd-applications.png)
 
-*Argo CD in the same kind of CI run. It shows the branch `ticket/12-screenshots`, because CI deploys each pull request from its own branch.*
+*Argo CD during a CI run. It shows the branch `ticket/12-screenshots`, because CI deploys each pull request from its own branch.*
 
 ## What it shows
 
@@ -133,7 +133,7 @@ This platform is for learning and demos.
 
 **Some settings are only for demos**
 
-- Alerts fire after one minute. In production, that would report many problems that go away by themselves.
+- The error and latency alerts fire after one minute. In production, that would report many problems that go away by themselves.
 - The app's `/fail` and `/slow` endpoints are on. They are off by default in its chart.
 - Only the sample app's alerts send notifications. Others are only visible in Alertmanager.
 
