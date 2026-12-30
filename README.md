@@ -153,7 +153,10 @@ This platform is for learning and demos.
 
 ## What I learned
 
-<!-- Only the maintainer writes this section. -->
+- **Setting up Argo CD myself.** I already use Argo CD in production at work, but there it was already in place. Here I ran it on a cluster on my own laptop, from the command line, and it deployed the rest of the platform from Git.
+- **How Prometheus and Grafana work together.** Prometheus collects metrics from the app and stores them, and Grafana reads them to draw the dashboards. I had used the Grafana UI before, but this was my first time seeing the Prometheus one.
+- **How much runs behind a small app.** Even a demo platform needs many pods for deployment, monitoring and alerting, besides the app itself.
+- **Reading an error before changing anything.** My first `make up` failed with `unauthorized` on a public image. The cause was an old Docker login saved on my laptop, not the project. Signing out fixed it.
 
 ## More documentation
 
