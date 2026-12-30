@@ -15,6 +15,13 @@ env:
   # The version that kube-prometheus-stack installs. The alert rules are tested with
   # its promtool, and scripts/check-alerts.sh fails if the platform runs another one.
   PROMETHEUS_VERSION: 3.17.0
+  # Tests compare the versions below with the files that repeat them. Kubernetes is the
+  # version in cluster/kind.yaml, and Python the one in app/Dockerfile.
+  KUBERNETES_VERSION: 1.37.0
+  PYTHON_VERSION: 3.14.11
+  KIND_VERSION: v0.33.0
+  KUBECTL_VERSION: v1.37.4
+  HELM_VERSION: v4.3.3
 
 jobs:
   lint:
@@ -31,10 +38,10 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
-          python-version: "3.14"
+          python-version: ${{ env.PYTHON_VERSION }}
 
       - name: Install the pinned linter
-        run: python -m pip install -r requirements-dev.txt
+        run: python -m pip install --require-hashes -r requirements-dev.txt
 
       # --strict fails on warnings too, so they can't build up unnoticed.
       - name: Lint YAML
@@ -70,14 +77,14 @@ jobs:
       - name: Install kind and kubectl
         uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376  # v1.15.2
         with:
-          version: v0.33.0
-          kubectl_version: v1.37.4
+          version: ${{ env.KIND_VERSION }}
+          kubectl_version: ${{ env.KUBECTL_VERSION }}
           install_only: true
 
       - name: Install Helm
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
         with:
-          version: v4.3.3
+          version: ${{ env.HELM_VERSION }}
 
       # Runners may come with other versions, so show which ones are in use.
       - name: Show tool versions
@@ -169,7 +176,6 @@ jobs:
           free -m
           exit 0
 
-  # Runs on the same Python version as the image.
   app-tests:
     name: app tests
     runs-on: ubuntu-latest
@@ -186,7 +192,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
-          python-version: "3.14"
+          python-version: ${{ env.PYTHON_VERSION }}
 
       - name: Install the pinned dependencies
         run: python -m pip install --require-hashes -r requirements-dev.txt
@@ -298,15 +304,15 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
-          python-version: "3.14"
+          python-version: ${{ env.PYTHON_VERSION }}
 
       - name: Install Helm
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
         with:
-          version: v4.3.3
+          version: ${{ env.HELM_VERSION }}
 
       - name: Install the pinned test tools
-        run: python -m pip install -r requirements-dev.txt
+        run: python -m pip install --require-hashes -r requirements-dev.txt
 
       # The checksum is stored here, so a replaced download is rejected.
       - name: Install kubeconform
@@ -375,8 +381,6 @@ jobs:
       # error, so nothing goes unchecked. -strict also rejects unknown fields.
       - name: Validate the manifests against Kubernetes and CRD schemas
         env:
-          # The version the cluster runs. See cluster/kind.yaml.
-          KUBERNETES_VERSION: 1.37.0
           KUBERNETES_SCHEMAS: https://raw.githubusercontent.com/yannh/kubernetes-json-schema/d1c4696e4196b30341bd6831f1eaead0585ce936
           CRD_SCHEMAS: https://raw.githubusercontent.com/datreeio/CRDs-catalog/b2fda0af6c83ddb67f0f3190d0170c5daac622e6
         run: |
@@ -407,14 +411,14 @@ jobs:
       - name: Install kind and kubectl
         uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376  # v1.15.2
         with:
-          version: v0.33.0
-          kubectl_version: v1.37.4
+          version: ${{ env.KIND_VERSION }}
+          kubectl_version: ${{ env.KUBECTL_VERSION }}
           install_only: true
 
       - name: Install Helm
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
         with:
-          version: v4.3.3
+          version: ${{ env.HELM_VERSION }}
 
       - name: Build the image
         run: docker build --tag "$IMAGE" app
@@ -536,19 +540,19 @@ jobs:
       - name: Install kind and kubectl
         uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376  # v1.15.2
         with:
-          version: v0.33.0
-          kubectl_version: v1.37.4
+          version: ${{ env.KIND_VERSION }}
+          kubectl_version: ${{ env.KUBECTL_VERSION }}
           install_only: true
 
       - name: Install Helm
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
         with:
-          version: v4.3.3
+          version: ${{ env.HELM_VERSION }}
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
-          python-version: "3.14"
+          python-version: ${{ env.PYTHON_VERSION }}
 
       # For the screenshots. Each version of Playwright installs one fixed version of
       # Chromium. This is the small one, which can't open a window.

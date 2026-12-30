@@ -119,9 +119,13 @@ def test_the_apps_namespace_only_accepts_restricted_pods():
     assert "syncOptions" not in application["spec"]["syncPolicy"]
 
 
-def test_the_enforced_rules_are_those_of_the_clusters_kubernetes_version():
+def test_the_clusters_kubernetes_version_is_the_one_that_is_enforced_and_validated_against():
     (namespace,) = [m for m in render_all() if m["kind"] == "Namespace"]
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "platform.yml").read_text())
     images = {node["image"] for node in yaml.safe_load((ROOT / "cluster" / "kind.yaml").read_text())["nodes"]}
 
-    (minor,) = {re.search(r":(v\d+\.\d+)\.", image).group(1) for image in images}
-    assert namespace["metadata"]["labels"]["pod-security.kubernetes.io/enforce-version"] == minor
+    (version,) = {re.search(r":v([\d.]+)@", image).group(1) for image in images}
+    minor = version.rpartition(".")[0]
+    assert namespace["metadata"]["labels"]["pod-security.kubernetes.io/enforce-version"] == f"v{minor}"
+    # The version of the schemas that CI validates the manifests against.
+    assert workflow["env"]["KUBERNETES_VERSION"] == version

@@ -214,7 +214,7 @@ python -m pip install --require-hashes -r requirements-dev.txt
 python -m pytest
 ```
 
-To change a dependency, edit the `.in` file, then regenerate the pinned lists with [uv](https://docs.astral.sh/uv/):
+To change a dependency, edit the `.in` file, then regenerate the pinned lists with [uv](https://docs.astral.sh/uv/). The first line of each list has its command. The tools in the main folder and in `scripts/` work the same way. For the app:
 
 ```sh
 uv pip compile --universal --python-version 3.14 --generate-hashes requirements.in -o requirements.txt
@@ -266,7 +266,7 @@ By default, this runs the version in `Chart.yaml`, which has to be [released](#r
 Test the rendered manifests, with Helm and the `promtool` from [Prometheus](https://prometheus.io/download/) v3.17.0 installed:
 
 ```sh
-python -m pip install -r requirements-dev.txt
+python -m pip install --require-hashes -r requirements-dev.txt
 python -m pytest tests
 ```
 

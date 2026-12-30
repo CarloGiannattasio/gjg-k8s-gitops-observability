@@ -1,0 +1,4 @@
+# Tools for checking this repository. requirements-dev.txt is generated from this file.
+pytest==9.2.0
+PyYAML==6.0.5
+yamllint==1.38.0
