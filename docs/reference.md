@@ -161,7 +161,9 @@ A change takes effect within two minutes, without a restart. `make up` stores th
 gh secret set SLACK_WEBHOOK_URL
 ```
 
-Only the Platform workflow uses it, on `main` and when you start it by hand. Such a run sends five messages: three alerts that fire and two that are resolved. It fails if Slack doesn't accept one of them. Pull requests, and repositories without the secret, use the in-cluster receiver.
+Only the Platform workflow uses it, on `main` and when you start it by hand. Such a run sends five messages: three alerts that fire and two that are resolved. Pull requests, and repositories without the secret, use the in-cluster receiver.
+
+If Slack doesn't accept a message, a run that you start by hand fails. On `main`, it is only a warning, because a problem with Slack shouldn't hold up a release. If the secret doesn't look like a webhook, `main` warns too, and uses the in-cluster receiver.
 
 ## What is locked down
 
@@ -212,7 +214,7 @@ python -m pip install --require-hashes -r requirements-dev.txt
 python -m pytest
 ```
 
-To change a dependency, edit the `.in` file, then regenerate the pinned lists with [uv](https://docs.astral.sh/uv/):
+To change a dependency, edit the `.in` file, then regenerate the pinned lists with [uv](https://docs.astral.sh/uv/). Each list starts with the command that made it. In `app/`, these are:
 
 ```sh
 uv pip compile --universal --python-version 3.14 --generate-hashes requirements.in -o requirements.txt
@@ -226,7 +228,7 @@ The version is `appVersion` in [`Chart.yaml`](../charts/sample-app/Chart.yaml), 
 1. Raise `appVersion` in a pull request, for example from `0.1.0` to `0.2.0`. CI builds the image and tests publishing, but doesn't publish it.
 2. Merge it into `main`. Once every check has passed there, CI publishes `ghcr.io/carlogiannattasio/sample-app:0.2.0` for amd64 and arm64.
 
-A published version is never overwritten. If you change the app without raising `appVersion`, CI still passes on `main`, but it says that the version already exists and publishes nothing. There is no `latest` tag, so a version always means the same image.
+A published version is never overwritten. If you change the app without raising `appVersion`, the pull request shows a warning. CI still passes on `main`, but it says that the version already exists and publishes nothing. There is no `latest` tag, so a version always means the same image.
 
 The first release creates the package, and GitHub makes new packages private. The maintainer has to make it public once, in the package's settings. Until then, pulling it without a login is refused.
 
@@ -264,7 +266,7 @@ By default, this runs the version in `Chart.yaml`, which has to be [released](#r
 Test the rendered manifests, with Helm and the `promtool` from [Prometheus](https://prometheus.io/download/) v3.17.0 installed:
 
 ```sh
-python -m pip install -r requirements-dev.txt
+python -m pip install --require-hashes -r requirements-dev.txt
 python -m pytest tests
 ```
 

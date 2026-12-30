@@ -11,17 +11,15 @@ from pathlib import Path
 import pytest
 import yaml
 
+from helm import template
+
 TESTS = Path(__file__).parent
 CHART = TESTS.parent / "charts" / "sample-app"
 
 
 def rules(*settings: str) -> dict:
     """Return what Prometheus gets to read: the PrometheusRule's spec."""
-    command = ["helm", "template", "sample-app", str(CHART), "--namespace", "sample-app"]
-    for setting in ("monitoring.enabled=true", *settings):
-        command += ["--set", setting]
-    output = subprocess.run(command, check=True, stdout=subprocess.PIPE, text=True)
-    manifests = [m for m in yaml.safe_load_all(output.stdout) if m]
+    manifests = template("sample-app", CHART, "monitoring.enabled=true", *settings, namespace="sample-app")
     (rule,) = [m for m in manifests if m["kind"] == "PrometheusRule"]
     return rule["spec"]
 

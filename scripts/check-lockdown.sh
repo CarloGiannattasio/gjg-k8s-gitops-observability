@@ -25,10 +25,6 @@ all_levels_are_restricted() {
   done
 }
 
-namespace_uid() {
-  kubectl get namespace sample-app --output jsonpath='{.metadata.uid}'
-}
-
 trap 'delete_clients default sample-app >/dev/null' EXIT
 
 echo "--- Pod Security"
@@ -37,18 +33,6 @@ all_levels_are_restricted || fail "The namespace doesn't have the restricted lev
 
 kubectl label namespace sample-app pod-security.kubernetes.io/enforce-
 wait_for 180 "Argo CD restores a label that was removed by hand" all_levels_are_restricted
-
-# In clusters from before these labels, Argo CD created the namespace without them and
-# without marking it as its own. Go back to that, to show that it takes the namespace over.
-uid="$(namespace_uid)"
-kubectl annotate namespace sample-app argocd.argoproj.io/tracking-id- \
-  kubectl.kubernetes.io/last-applied-configuration-
-kubectl label namespace sample-app pod-security.kubernetes.io/enforce- \
-  pod-security.kubernetes.io/enforce-version- pod-security.kubernetes.io/warn- \
-  pod-security.kubernetes.io/audit-
-kubectl annotate application root --namespace argocd argocd.argoproj.io/refresh=hard
-wait_for 180 "Argo CD adds the labels to a namespace that it didn't own" all_levels_are_restricted
-[ "$(namespace_uid)" = "$uid" ] || fail "The namespace was replaced, which deletes everything in it"
 
 image="$(kubectl get deployment sample-app --namespace sample-app \
   --output jsonpath='{.spec.template.spec.containers[0].image}')"

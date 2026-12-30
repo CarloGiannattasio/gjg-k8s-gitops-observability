@@ -10,6 +10,6 @@ make status
 expected="$(git rev-parse HEAD)"
 actual="$(application root .status.sync.revision)"
 if [ "$actual" != "$expected" ]; then
-  fail "Argo CD deployed commit $actual, but this run tests $expected. Was the branch updated during the run?"
+  fail "Argo CD deployed commit $actual, but this run tests $expected. Argo CD always deploys the newest commit of the branch, so an older run can't pass any more. Rerun the newest run instead."
 fi
 echo "OK: Argo CD deployed commit $expected"

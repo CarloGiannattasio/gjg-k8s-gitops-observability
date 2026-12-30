@@ -15,6 +15,13 @@ env:
   # The version that kube-prometheus-stack installs. The alert rules are tested with
   # its promtool, and scripts/check-alerts.sh fails if the platform runs another one.
   PROMETHEUS_VERSION: 3.17.0
+  # Tests compare the versions below with the files that repeat them. Kubernetes is the
+  # version in cluster/kind.yaml, and Python the one in app/Dockerfile.
+  KUBERNETES_VERSION: 1.37.0
+  PYTHON_VERSION: 3.14.11
+  KIND_VERSION: v0.33.0
+  KUBECTL_VERSION: v1.37.4
+  HELM_VERSION: v4.3.3
 
 jobs:
   lint:
@@ -31,10 +38,10 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
-          python-version: "3.14"
+          python-version: ${{ env.PYTHON_VERSION }}
 
       - name: Install the pinned linter
-        run: python -m pip install -r requirements-dev.txt
+        run: python -m pip install --require-hashes -r requirements-dev.txt
 
       # --strict fails on warnings too, so they can't build up unnoticed.
       - name: Lint YAML
@@ -70,14 +77,14 @@ jobs:
       - name: Install kind and kubectl
         uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376  # v1.15.2
         with:
-          version: v0.33.0
-          kubectl_version: v1.37.4
+          version: ${{ env.KIND_VERSION }}
+          kubectl_version: ${{ env.KUBECTL_VERSION }}
           install_only: true
 
       - name: Install Helm
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
         with:
-          version: v4.3.3
+          version: ${{ env.HELM_VERSION }}
 
       # Runners may come with other versions, so show which ones are in use.
       - name: Show tool versions
@@ -169,7 +176,6 @@ jobs:
           free -m
           exit 0
 
-  # Runs on the same Python version as the image.
   app-tests:
     name: app tests
     runs-on: ubuntu-latest
@@ -186,7 +192,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
-          python-version: "3.14"
+          python-version: ${{ env.PYTHON_VERSION }}
 
       - name: Install the pinned dependencies
         run: python -m pip install --require-hashes -r requirements-dev.txt
@@ -298,15 +304,15 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
-          python-version: "3.14"
+          python-version: ${{ env.PYTHON_VERSION }}
 
       - name: Install Helm
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
         with:
-          version: v4.3.3
+          version: ${{ env.HELM_VERSION }}
 
       - name: Install the pinned test tools
-        run: python -m pip install -r requirements-dev.txt
+        run: python -m pip install --require-hashes -r requirements-dev.txt
 
       # The checksum is stored here, so a replaced download is rejected.
       - name: Install kubeconform
@@ -375,8 +381,6 @@ jobs:
       # error, so nothing goes unchecked. -strict also rejects unknown fields.
       - name: Validate the manifests against Kubernetes and CRD schemas
         env:
-          # The version the cluster runs. See cluster/kind.yaml.
-          KUBERNETES_VERSION: 1.37.0
           KUBERNETES_SCHEMAS: https://raw.githubusercontent.com/yannh/kubernetes-json-schema/d1c4696e4196b30341bd6831f1eaead0585ce936
           CRD_SCHEMAS: https://raw.githubusercontent.com/datreeio/CRDs-catalog/b2fda0af6c83ddb67f0f3190d0170c5daac622e6
         run: |
@@ -407,14 +411,14 @@ jobs:
       - name: Install kind and kubectl
         uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376  # v1.15.2
         with:
-          version: v0.33.0
-          kubectl_version: v1.37.4
+          version: ${{ env.KIND_VERSION }}
+          kubectl_version: ${{ env.KUBECTL_VERSION }}
           install_only: true
 
       - name: Install Helm
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
         with:
-          version: v4.3.3
+          version: ${{ env.HELM_VERSION }}
 
       - name: Build the image
         run: docker build --tag "$IMAGE" app
@@ -514,7 +518,7 @@ jobs:
     name: platform
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-    # Takes 17 to 22 minutes. About 7 of those are the alert demos, which can't be much
+    # Takes 18 to 23 minutes. About 8 of those are the alert demos, which can't be much
     # faster: a problem has to last a minute before its alert fires. Checking them in a
     # job of their own would mean building the whole platform twice.
     timeout-minutes: 35
@@ -536,19 +540,19 @@ jobs:
       - name: Install kind and kubectl
         uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376  # v1.15.2
         with:
-          version: v0.33.0
-          kubectl_version: v1.37.4
+          version: ${{ env.KIND_VERSION }}
+          kubectl_version: ${{ env.KUBECTL_VERSION }}
           install_only: true
 
       - name: Install Helm
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
         with:
-          version: v4.3.3
+          version: ${{ env.HELM_VERSION }}
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
-          python-version: "3.14"
+          python-version: ${{ env.PYTHON_VERSION }}
 
       # For the screenshots. Each version of Playwright installs one fixed version of
       # Chromium. This is the small one, which can't open a window.
@@ -564,7 +568,8 @@ jobs:
               echo "::error::make up succeeded, but should have failed: $1"
               exit 1
             fi
-            echo "$output"
+            # The prefix keeps GitHub from showing an expected warning as a real one.
+            sed 's/^/| /' <<<"$output"
             grep --quiet "$1" <<<"$output" || {
               echo "::error::The error doesn't mention: $1"
               exit 1
@@ -592,6 +597,16 @@ jobs:
 
           git switch --detach
           expect_error "Can't tell which branch to deploy"
+
+          # On main, a malformed webhook is only a warning, so this gets as far as the branch.
+          SLACK_OPTIONAL=true SLACK_WEBHOOK_URL=https://hooks.slack.com/services/T000/B000 \
+            expect_error "Can't tell which branch to deploy"
+          grep --quiet "^::warning::SLACK_WEBHOOK_URL doesn't look like" <<<"$output"
+          if grep --quiet 'T000' <<<"$output"; then
+            echo "::error::The warning repeats the webhook"
+            exit 1
+          fi
+
           git switch --create never-pushed
           expect_error "Branch never-pushed isn't on"
 
@@ -610,9 +625,9 @@ jobs:
           make cluster
           kind load docker-image "$IMAGE:ci" --name gitops-platform
 
-      # The checkout above isn't on a branch, so name it. Later steps use the same
-      # settings. The name goes through a variable because the pull request's
-      # author chooses it, and it must never run as part of a script.
+      # An earlier step left the checkout on the branch never-pushed, so name the one to
+      # deploy. Later steps use the same settings. The name goes through a variable because
+      # the pull request's author chooses it, and it must never run as part of a script.
       - name: Choose what to deploy
         env:
           HEAD_BRANCH: ${{ github.head_ref || github.ref_name }}
@@ -623,9 +638,13 @@ jobs:
       # Only this step gets the webhook. Pull requests never do, and send the messages to
       # the in-cluster receiver instead. The same happens if the secret isn't set, because
       # it is then empty.
+      #
+      # SLACK_OPTIONAL is true on main, where publishing waits for this job. A malformed
+      # webhook, or one that Slack refuses, is then a warning instead of an error.
       - name: Start the platform
         env:
           SLACK_WEBHOOK_URL: ${{ github.event_name != 'pull_request' && secrets.SLACK_WEBHOOK_URL || '' }}
+          SLACK_OPTIONAL: ${{ github.event_name == 'push' }}
         run: make up
 
       - name: Check that every Application is Synced and Healthy
@@ -668,6 +687,8 @@ jobs:
 
       # After every check that expects no alerts.
       - name: Check that each demo fires its alert and notifies the receiver
+        env:
+          SLACK_OPTIONAL: ${{ github.event_name == 'push' }}
         run: scripts/check-alerts.sh
 
       # Right after the demos, so that the dashboard shows what they caused.
@@ -713,10 +734,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      # For pull requests, this is a merge with the target branch. The next step compares
+      # the two, so it also needs the commits that were merged.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
+
+      - name: Warn if the image changes, but its version is already published
+        if: github.event_name == 'pull_request'
+        run: scripts/check-app-version.sh
 
       # Lets this amd64 runner execute the arm64 build steps.
       - name: Set up emulation for arm64
@@ -817,10 +845,17 @@ jobs:
           RESULTS: ${{ toJSON(needs) }}
         run: echo "$RESULTS"
 
-      # A skipped job is allowed, because some jobs don't run for forks, and
-      # publishing doesn't run for pull requests.
+      # A skipped job is allowed here, because the platform job doesn't run for forks, and
+      # publishing doesn't run for pull requests. The next two steps cover the rest.
       - name: Fail if any job failed or was cancelled
         if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
+
+      # The same condition as in the platform job, so only forks can go without it.
+      - name: Fail if the platform wasn't tested
+        if: >-
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+          && needs.platform.result != 'success'
         run: exit 1
 
       # On main, publishing is skipped only when a check before it didn't pass.

@@ -5,20 +5,17 @@ can't: a manifest can be valid and still be unsafe or missing something.
 """
 
 import re
-import subprocess
 from pathlib import Path
 
 import yaml
+
+from helm import template
 
 CHART = Path(__file__).parent.parent / "charts" / "sample-app"
 
 
 def render_all(*settings: str) -> list[dict]:
-    command = ["helm", "template", "sample-app", str(CHART)]
-    for setting in settings:
-        command += ["--set", setting]
-    output = subprocess.run(command, check=True, stdout=subprocess.PIPE, text=True)
-    return [m for m in yaml.safe_load_all(output.stdout) if m]
+    return template("sample-app", CHART, *settings)
 
 
 def render(*settings: str) -> dict[str, dict]:
