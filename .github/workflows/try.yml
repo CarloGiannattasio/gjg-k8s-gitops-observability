@@ -1,0 +1,55 @@
+# Temporary. Only looks things up: nothing is published.
+name: Try
+
+on:
+  push:
+    branches:
+      - review-fixes
+
+permissions:
+  contents: read
+
+jobs:
+  lookup:
+    name: lookup (packages ${{ matrix.access }})
+    strategy:
+      fail-fast: false
+      matrix:
+        access: [write, read, none]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: ${{ matrix.access }}
+    steps:
+      - name: Set up the builder
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Look up packages and tags
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set +e
+          for image in \
+            ghcr.io/carlogiannattasio/sample-app:0.1.0 \
+            ghcr.io/crazy-max/diun:latest \
+            ghcr.io/crazy-max/diun:no-such-tag \
+            ghcr.io/crazy-max/no-such-package-xyz:1; do
+            echo "=== registry: $image"
+            docker buildx imagetools inspect "$image" 2>&1 | head -n 3
+          done
+          for package in CarloGiannattasio/sample-app crazy-max/diun crazy-max/no-such-package-xyz; do
+            url="https://api.github.com/users/${package%/*}/packages/container/${package#*/}"
+            echo "=== api: $url"
+            curl --silent --show-error --write-out '\n%{http_code}\n' \
+              --header @<(printf 'Authorization: Bearer %s\n' "$GITHUB_TOKEN") "$url" | cut -c1-300
+          done
+          exit 0
