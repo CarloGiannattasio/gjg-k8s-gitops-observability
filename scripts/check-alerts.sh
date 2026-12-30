@@ -10,6 +10,9 @@
 # Run it after the checks that expect no alerts.
 #
 # PROMETHEUS_VERSION is the version of promtool that tested the rules.
+#
+# With SLACK_OPTIONAL=true, a real webhook that doesn't accept the messages is only a
+# warning. CI sets it on main, so that a problem at Slack can't hold up a release.
 cd "$(dirname "$0")/.."
 source scripts/lib.sh
 
@@ -67,6 +70,11 @@ slack_accepted() {
   [ "$accepted" -eq "$1" ] || { echo "Now: $accepted"; return 1; }
 }
 
+# Three that fire and two that are resolved.
+check_slack_delivery() {
+  wait_for 60 "Slack has accepted 5 messages, and Alertmanager gave up on none" slack_accepted 5
+}
+
 slack_messages_are_as_expected() {
   diff <(slack_messages) - <<'EXPECTED'
 FIRING: SampleAppHighErrorRate | Severity: critical | N of requests to sample-app are failing (firing)
@@ -107,8 +115,15 @@ wait_for 420 "the autoscaler has removed the pods it added earlier" only_the_min
 check_demo demo-restarts SampleAppRestarting
 wait_for 180 "the receiver logs that SampleAppHighLatency is resolved" logged RESOLVED SampleAppHighLatency
 
-# Three that fire and two that are resolved.
-wait_for 60 "Slack has accepted 5 messages, and Alertmanager gave up on none" slack_accepted 5
+if [ "${SLACK_OPTIONAL:-}" = true ] && ! slack_is_local; then
+  # In parentheses, a failure ends only the check and not this script. Without its prefix,
+  # GitHub doesn't show the message as an error.
+  if ! (check_slack_delivery) 2>&1 | sed 's/^::error:://'; then
+    echo "::warning::Slack didn't accept every message, but the in-cluster receiver got every alert, so the run goes on. To see why, start this workflow by hand: there it is an error, and the debugging step shows Alertmanager's log."
+  fi
+else
+  check_slack_delivery
+fi
 
 echo "--- The receiver's log"
 cat "$log"
@@ -125,7 +140,7 @@ if slack_is_local; then
   wait_for 30 "the receiver has the Slack message for each alert" slack_messages_are_as_expected
 else
   [ -z "$(slack_messages)" ] || fail "The receiver got Slack messages, although there is a webhook"
-  echo "OK: the messages went to the Slack webhook. Look for them in the channel."
+  echo "OK: the Slack messages were sent to the webhook, and not to the receiver"
 fi
 
 wait_for 180 "every Application is Synced and Healthy" all_synced_and_healthy

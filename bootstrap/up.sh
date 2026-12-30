@@ -35,7 +35,13 @@ check_slack_webhook() {
   case "$slack_webhook" in
     "" | off) ;;
     *)
-      if ! [[ "$slack_webhook" =~ $pattern ]]; then
+      if [[ "$slack_webhook" =~ $pattern ]]; then
+        return
+      elif [ "${SLACK_OPTIONAL:-}" = true ]; then
+        # Only CI on main sets this, because a problem with Slack must not hold up a release.
+        echo "::warning::SLACK_WEBHOOK_URL doesn't look like a Slack webhook, so the messages go to the in-cluster receiver. Save it again with: gh secret set SLACK_WEBHOOK_URL" >&2
+        slack_webhook=off
+      else
         echo "SLACK_WEBHOOK_URL doesn't look like https://hooks.slack.com/services/.../.../..." >&2
         echo "Copy it again, without quotes, or unset it. It isn't shown here because it is a password." >&2
         exit 1

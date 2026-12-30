@@ -564,7 +564,8 @@ jobs:
               echo "::error::make up succeeded, but should have failed: $1"
               exit 1
             fi
-            echo "$output"
+            # The prefix keeps GitHub from showing an expected warning as a real one.
+            sed 's/^/| /' <<<"$output"
             grep --quiet "$1" <<<"$output" || {
               echo "::error::The error doesn't mention: $1"
               exit 1
@@ -592,6 +593,16 @@ jobs:
 
           git switch --detach
           expect_error "Can't tell which branch to deploy"
+
+          # On main, a malformed webhook is only a warning, so this gets as far as the branch.
+          SLACK_OPTIONAL=true SLACK_WEBHOOK_URL=https://hooks.slack.com/services/T000/B000 \
+            expect_error "Can't tell which branch to deploy"
+          grep --quiet "^::warning::SLACK_WEBHOOK_URL doesn't look like" <<<"$output"
+          if grep --quiet 'T000' <<<"$output"; then
+            echo "::error::The warning repeats the webhook"
+            exit 1
+          fi
+
           git switch --create never-pushed
           expect_error "Branch never-pushed isn't on"
 
@@ -623,9 +634,13 @@ jobs:
       # Only this step gets the webhook. Pull requests never do, and send the messages to
       # the in-cluster receiver instead. The same happens if the secret isn't set, because
       # it is then empty.
+      #
+      # SLACK_OPTIONAL is true on main, where publishing waits for this job. A malformed
+      # webhook, or one that Slack refuses, is then a warning instead of an error.
       - name: Start the platform
         env:
           SLACK_WEBHOOK_URL: ${{ github.event_name != 'pull_request' && secrets.SLACK_WEBHOOK_URL || '' }}
+          SLACK_OPTIONAL: ${{ github.event_name == 'push' }}
         run: make up
 
       - name: Check that every Application is Synced and Healthy
@@ -668,6 +683,8 @@ jobs:
 
       # After every check that expects no alerts.
       - name: Check that each demo fires its alert and notifies the receiver
+        env:
+          SLACK_OPTIONAL: ${{ github.event_name == 'push' }}
         run: scripts/check-alerts.sh
 
       # Right after the demos, so that the dashboard shows what they caused.
@@ -713,10 +730,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      # For pull requests, this is a merge with the target branch. The next step compares
+      # the two, so it also needs the commits that were merged.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
+
+      - name: Warn if the image changes, but its version is already published
+        if: github.event_name == 'pull_request'
+        run: scripts/check-app-version.sh
 
       # Lets this amd64 runner execute the arm64 build steps.
       - name: Set up emulation for arm64
@@ -817,10 +841,17 @@ jobs:
           RESULTS: ${{ toJSON(needs) }}
         run: echo "$RESULTS"
 
-      # A skipped job is allowed, because some jobs don't run for forks, and
-      # publishing doesn't run for pull requests.
+      # A skipped job is allowed here, because the platform job doesn't run for forks, and
+      # publishing doesn't run for pull requests. The next two steps cover the rest.
       - name: Fail if any job failed or was cancelled
         if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
+
+      # The same condition as in the platform job, so only forks can go without it.
+      - name: Fail if the platform wasn't tested
+        if: >-
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+          && needs.platform.result != 'success'
         run: exit 1
 
       # On main, publishing is skipped only when a check before it didn't pass.
