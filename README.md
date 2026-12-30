@@ -4,7 +4,7 @@
 
 A small Kubernetes platform that starts with one command and runs on your computer for free. Argo CD deploys everything from this repository, and Prometheus and Grafana monitor it. Three commands each cause a problem on purpose, so you can watch its alert arrive.
 
-I built it to learn how to set up and monitor a Kubernetes platform from scratch. It is not a production setup, and the [known limits](#known-limits) say why.
+This is a learning project, not a production setup. The [known limits](#known-limits) say what is missing.
 
 ![Grafana dashboard of the sample app with three graphs. The request rate peaks near 400 per second, the error rate of /fail is 100%, and the p95 latency of /slow is just under 1 second.](docs/screenshots/grafana-dashboard.png)
 
@@ -30,7 +30,7 @@ You need these tools. `make up` checks for them before it creates anything. The 
 - [Helm](https://helm.sh/docs/intro/install/) v4.3.3
 - [kind](https://kind.sigs.k8s.io/docs/user/quick-start/#installation) v0.33.0
 - [kubectl](https://kubernetes.io/docs/tasks/tools/) v1.37.4
-- `make` and `bash`. The versions that come with macOS are fine.
+- `make` and `bash`. The scripts are written to work with the old versions that come with macOS.
 
 In CI, the cluster uses about 3.3 GiB of memory, and the platform takes about 8 GiB of disk space.
 
@@ -47,7 +47,7 @@ Then follow the [demo guide](docs/demo-guide.md), which takes about 15 minutes. 
 ## Architecture
 
 ```mermaid
-flowchart LR
+flowchart TB
     pr[Pull request] --> ci[GitHub Actions]
     ci -->|merge if checks pass| git[main branch]
     ci -->|publishes from main| ghcr[Container registry]
@@ -56,17 +56,17 @@ flowchart LR
         argocd[Argo CD]
         metrics[metrics-server]
         subgraph monitoring [monitoring namespace]
-            prom[Prometheus] -->|alerts| am[Alertmanager]
-            graf[Grafana] -->|queries| prom
+            graf[Grafana] -->|queries| prom[Prometheus]
+            prom -->|alerts| am[Alertmanager]
             am --> receiver[Alert receiver]
         end
         subgraph app [sample-app namespace]
             api[Sample app]
         end
-        prom -->|scrapes| api
+        argocd -->|deploys| metrics
         argocd -->|deploys| monitoring
         argocd -->|deploys| app
-        argocd -->|deploys| metrics
+        prom -->|scrapes| api
     end
 
     git -->|read by| argocd
@@ -142,7 +142,7 @@ This platform is for learning and demos.
 - There is no ingress and no TLS for the UIs. They are opened with `kubectl port-forward`, and Prometheus and Alertmanager have no login.
 - Secrets aren't encrypted in the cluster's database, and there is no external secrets manager.
 - metrics-server doesn't verify the nodes' certificates, because kind's nodes sign their own.
-- Only the app's namespace has network policies and an enforced Pod Security level.
+- Only the app's namespace enforces a Pod Security level. The monitoring stack has no network policies, so pods in other namespaces can connect to it.
 
 **Some things aren't covered**
 

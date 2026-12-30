@@ -62,17 +62,18 @@ Now make a change that isn't in Git. Open the `sample-app` Application in the br
 kubectl delete deployment sample-app --namespace sample-app
 ```
 
-The Application turns `OutOfSync` for a moment. Argo CD notices that the Deployment is missing and creates it again, which took about 5 seconds in CI. After about 15 seconds, everything was healthy again. Look at its age:
+The Application turns `OutOfSync` for a moment, and Argo CD creates the Deployment again within a few seconds. Look at its age:
 
 ```sh
 kubectl get deployment sample-app --namespace sample-app
 ```
 
 ```text
-@@GET_DEPLOYMENT@@
+NAME         READY   UP-TO-DATE   AVAILABLE   AGE
+sample-app   1/1     1            1           5s
 ```
 
-You may see one pod at first. The Deployment doesn't say how many pods it wants, because that is up to the autoscaler, which then adds the second one.
+It starts with one pod, because the manifest in Git doesn't say how many there should be. That is up to the autoscaler, which adds the second one. In CI, both were running after about 20 seconds.
 
 **What this demonstrates:** Git decides what runs. A change made by hand doesn't last, so the way to change the platform is a commit.
 
@@ -114,7 +115,7 @@ It starts with `Waiting for alerts on port 8080`. Now send requests that fail:
 make demo-errors
 ```
 
-The command takes two and a half minutes. If you press Ctrl+C, the requests carry on inside the pods until that time is up.
+The command takes two and a half minutes. If you press Ctrl+C, the requests carry on inside the pods until that time is up. In the first minute after the platform has started, or after the app got new pods, the alert takes longer, because Prometheus has to find the pods first.
 
 | After about | What happens |
 | --- | --- |
@@ -144,7 +145,7 @@ kubectl logs --namespace sample-app --selector app.kubernetes.io/name=sample-app
 While the demo runs, it shows lines like this one:
 
 ```text
-@@LOG_LINE@@
+[pod/sample-app-5978d846f9-djtjq/sample-app] INFO:     127.0.0.1:55784 - "GET /fail HTTP/1.1" 500 Internal Server Error
 ```
 
 **What this demonstrates:** the whole path of an alert. The app counts its errors, Prometheus compares the rate with a rule from Git, and Alertmanager sends the notification.
@@ -175,8 +176,11 @@ kubectl get hpa sample-app --namespace sample-app
 ```
 
 ```text
-@@GET_HPA@@
+NAME         REFERENCE               TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+sample-app   Deployment/sample-app   cpu: 5%/70%   2         5         2          6m45s
 ```
+
+Here it runs 2 of at most 5 pods and uses little CPU, so that isn't the cause.
 
 **What this demonstrates:** users can have a problem without a single error. The p95 shows what the slowest 5% of requests are like, which an average would hide.
 
@@ -186,7 +190,7 @@ kubectl get hpa sample-app --namespace sample-app
 make demo-restarts
 ```
 
-This stops the app in one pod twice, and Kubernetes starts it again each time. It takes about 25 seconds, and the alert arrives about a minute after you start it. If you run it again soon, it takes longer, because Kubernetes waits longer before each restart.
+This stops the app in one pod twice, and Kubernetes starts it again each time. It takes about 20 seconds, and the alert arrives within about a minute of starting it. If you run it again soon, it takes longer, because Kubernetes waits longer before each restart.
 
 **In the alert log:**
 
@@ -202,7 +206,9 @@ kubectl get pods --namespace sample-app
 ```
 
 ```text
-@@GET_PODS@@
+NAME                          READY   STATUS    RESTARTS      AGE
+sample-app-5978d846f9-djtjq   1/1     Running   2 (58s ago)   8m7s
+sample-app-5978d846f9-lmdbs   1/1     Running   0             8m7s
 ```
 
 The alert is resolved once the restarts are more than 10 minutes old. More restarts before that don't send another notification.
@@ -216,7 +222,9 @@ kubectl describe pods --namespace sample-app
 Look for `Last State` in the pod that restarted:
 
 ```text
-@@LAST_STATE@@
+    Last State:     Terminated
+      Reason:       Completed
+      Exit Code:    0
 ```
 
 Here the app stopped cleanly, because the demo asked it to. `OOMKilled` would mean that it ran out of memory, and another exit code usually means that it crashed. The last output before a crash is in the log of the previous container.
@@ -244,8 +252,13 @@ kubectl get networkpolicies --namespace sample-app
 ```
 
 ```text
-@@GET_POLICIES@@
+NAME                          POD-SELECTOR                                                              AGE
+sample-app-allow-dns          app.kubernetes.io/instance=sample-app,app.kubernetes.io/name=sample-app   8m7s
+sample-app-allow-prometheus   app.kubernetes.io/instance=sample-app,app.kubernetes.io/name=sample-app   8m7s
+sample-app-deny-all           <none>                                                                    8m7s
 ```
+
+`sample-app-deny-all` covers every pod in the namespace and allows nothing. The other two add what is allowed.
 
 The first request below goes to Grafana, to show that the alert receiver's pod can connect to other pods. The second one goes to the app:
 
@@ -257,7 +270,7 @@ kubectl exec deployment/alert-receiver --namespace monitoring -- python -c 'from
 kubectl exec deployment/alert-receiver --namespace monitoring -- python -c 'from urllib.request import urlopen; print(urlopen("http://sample-app.sample-app.svc/healthz", timeout=3).status)'
 ```
 
-The first prints `200`. The second gets no answer, and after 3 seconds it ends with:
+The first prints `200`. The second gets no answer, and after 3 seconds it prints a long Python error that ends with:
 
 ```text
 urllib.error.URLError: <urlopen error timed out>
