@@ -19,8 +19,8 @@ tag="$IMAGE:$version"
 
 # A failed lookup can also mean that the registry is down or refused the login.
 # Only this exact answer means that the tag is free, so anything else stops here.
-# With a login, GitHub's registry also gives it for a package that doesn't exist yet.
-# Without one, that is "403 Forbidden", the same as for a private package.
+# With the job's login, GitHub's registry also gives it for a package that doesn't exist
+# yet, so the first release works. Without a login, it answers "403 Forbidden" instead.
 if output="$(docker buildx imagetools inspect "$tag" 2>&1)"; then
   echo "::notice::$tag is already published, so there is nothing to do. To release a new version, raise appVersion in charts/sample-app/Chart.yaml."
   exit 0

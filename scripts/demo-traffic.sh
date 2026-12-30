@@ -33,8 +33,8 @@ from urllib.request import urlopen
 
 url = "http://localhost:8000" + sys.argv[1]
 # Up to 45 seconds until Prometheus has seen the problem, 60 until the alert fires,
-# and 10 until Alertmanager sends it. Right after the platform has started, it took 150
-# seconds, because Prometheus has to find the pods first. The rest is margin.
+# and 10 until Alertmanager sends it. Right after the platform had started, it took 150 in
+# CI, because Prometheus has to find the pods first. The rest is margin.
 end = time.monotonic() + 180
 
 

@@ -6,7 +6,8 @@ source scripts/lib.sh
 
 snapshot() {
   # Inside "$(...)", bash turns this off again. Without it, two failed reads would look the
-  # same, as if nothing had changed. For the same reason, no read is part of an "echo".
+  # same, as if nothing had changed. It ignores a failure inside an "echo", so each read is
+  # a command of its own.
   set -e
   # Kubernetes gives a new UID to anything that is deleted and created again.
   kubectl get nodes,deployments,statefulsets,applications --all-namespaces --output \

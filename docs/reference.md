@@ -214,7 +214,7 @@ python -m pip install --require-hashes -r requirements-dev.txt
 python -m pytest
 ```
 
-To change a dependency, edit the `.in` file, then regenerate the pinned lists with [uv](https://docs.astral.sh/uv/). The first line of each list has its command. The tools in the main folder and in `scripts/` work the same way. For the app:
+To change a dependency, edit the `.in` file, then regenerate the pinned lists with [uv](https://docs.astral.sh/uv/). Each list starts with the command that made it. In `app/`, these are:
 
 ```sh
 uv pip compile --universal --python-version 3.14 --generate-hashes requirements.in -o requirements.txt
