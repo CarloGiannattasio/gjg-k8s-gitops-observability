@@ -4,10 +4,11 @@ Most tests look at every Application, so one added later is checked too.
 """
 
 import re
-import subprocess
 from pathlib import Path
 
 import yaml
+
+from helm import template
 
 ROOT = Path(__file__).parent.parent
 CHART = ROOT / "apps"
@@ -16,11 +17,7 @@ BRANCH = "some/branch"
 
 
 def render_all(*settings: str) -> list[dict]:
-    command = ["helm", "template", "root", str(CHART)]
-    for setting in (f"repoURL={REPO_URL}", f"revision={BRANCH}", *settings):
-        command += ["--set", setting]
-    output = subprocess.run(command, check=True, stdout=subprocess.PIPE, text=True)
-    return [m for m in yaml.safe_load_all(output.stdout) if m]
+    return template("root", CHART, f"repoURL={REPO_URL}", f"revision={BRANCH}", *settings)
 
 
 def render(*settings: str) -> dict[str, dict]:

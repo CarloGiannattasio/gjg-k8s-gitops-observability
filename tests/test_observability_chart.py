@@ -2,18 +2,15 @@
 
 import json
 import re
-import subprocess
 from pathlib import Path
 
-import yaml
+from helm import template
 
 CHART = Path(__file__).parent.parent / "charts" / "observability"
 
 
 def render() -> list[dict]:
-    command = ["helm", "template", "observability", str(CHART)]
-    output = subprocess.run(command, check=True, stdout=subprocess.PIPE, text=True)
-    return [m for m in yaml.safe_load_all(output.stdout) if m]
+    return template("observability", CHART)
 
 
 def dashboards() -> dict[str, dict]:
