@@ -33,7 +33,7 @@ jobs:
           with sync_playwright() as p:
               b = p.chromium.launch()
               for name in ("README.md", "docs/demo-guide.md", "docs/reference.md"):
-                  page = b.new_page(viewport={"width": 1300, "height": 1000})
+                  page = b.new_page(viewport={"width": 1300, "height": 2400})
                   page.goto(base + name, wait_until="domcontentloaded")
                   page.wait_for_selector("article")
                   page.wait_for_timeout(5000)

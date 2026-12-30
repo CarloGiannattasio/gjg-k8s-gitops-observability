@@ -48,7 +48,7 @@ Then follow the [demo guide](docs/demo-guide.md), which takes about 15 minutes. 
 
 ```mermaid
 flowchart TB
-    pr[Pull request] --> ci[GitHub Actions]
+    ci[GitHub Actions tests each pull request]
     ci -->|merge if checks pass| git[main branch]
     ci -->|publishes from main| ghcr[Container registry]
 
@@ -56,7 +56,7 @@ flowchart TB
         argocd[Argo CD]
         metrics[metrics-server]
         subgraph monitoring [monitoring namespace]
-            graf[Grafana] -->|queries| prom[Prometheus]
+            prom[Prometheus] -->|metrics| graf[Grafana]
             prom -->|alerts| am[Alertmanager]
             am --> receiver[Alert receiver]
         end

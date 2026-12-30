@@ -32,7 +32,7 @@ root                    Synced        Healthy
 sample-app              Synced        Healthy
 ```
 
-You need three terminals, all in the repository's folder: one for commands, and two for the UIs. The `kubectl` commands below act on the cluster that `kubectl` points at, so select this one:
+You need four terminals, all in the repository's folder: one for commands, and three for commands that keep running. The `kubectl` commands below act on the cluster that `kubectl` points at, so select this one:
 
 ```sh
 kubectl config use-context kind-gitops-platform
@@ -40,11 +40,13 @@ kubectl config use-context kind-gitops-platform
 
 ## 1. GitOps
 
-Print the password for Argo CD, then open its UI in the second terminal. It runs until you press Ctrl+C.
+Print the password for Argo CD:
 
 ```sh
 make argocd-password
 ```
+
+Then open its UI in the second terminal. It runs until you press Ctrl+C.
 
 ```sh
 make argocd-ui
@@ -79,37 +81,37 @@ It starts with one pod, because the manifest in Git doesn't say how many there s
 
 ## 2. Monitoring
 
-Stop the Argo CD UI with Ctrl+C, and open Grafana in the same terminal:
+Print the password for Grafana:
 
 ```sh
 make grafana-password
 ```
 
+In the second terminal, stop the Argo CD UI with Ctrl+C and open Grafana instead:
+
 ```sh
 make grafana-ui
 ```
 
-Log in as `admin` at <http://localhost:3000/d/sample-app>. The three graphs are empty, because the app has had no requests yet. Health checks and Prometheus's own requests aren't counted. Keep this page open for the next parts.
-
-To see the alerts themselves, open Prometheus in the third terminal:
+Log in as `admin` at <http://localhost:3000/d/sample-app>. The three graphs are empty, because the app has had no requests yet. Health checks and Prometheus's own requests aren't counted. To see the alerts themselves, open Prometheus in the third terminal:
 
 ```sh
 make prometheus-ui
 ```
 
-At <http://localhost:9090/alerts>, find the three alerts that start with `SampleApp`. They are inactive. `Watchdog` is the only one that fires, and [always does](reference.md#alerts-you-can-expect).
+At <http://localhost:9090/alerts>, find the three alerts that start with `SampleApp`. They are inactive. `Watchdog` is the only one that fires, and [always does](reference.md#alerts-you-can-expect). Keep both pages open for the next parts.
 
 **What this demonstrates:** nobody set up this dashboard or these alerts by hand. The app's chart brings its own scrape settings and alert rules, so they arrive together with the app.
 
 ## 3. High error rate
 
-Look at the alerts in Prometheus once more, then stop it with Ctrl+C. Use that terminal to follow the notifications from here on:
+Follow the notifications in the fourth terminal:
 
 ```sh
 make alert-logs
 ```
 
-It starts with `Waiting for alerts on port 8080`. Now send requests that fail:
+It starts with `Waiting for alerts on port 8080`. Now send requests that fail, in the first terminal:
 
 ```sh
 make demo-errors
